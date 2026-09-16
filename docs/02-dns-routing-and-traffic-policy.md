@@ -80,12 +80,26 @@ IPv4 发送会改变免流边界。
 
 行为：
 
+- 先通过 `sniff` 把 UDP/TCP 53 流量识别为 DNS，再执行 `hijack-dns`，
+  否则查询会绕过 sing-box DNS 规则直接送往上游。
 - DNS 命中后返回 `NXDOMAIN`。
 - 已识别的连接在分流前拒绝。
 - 校园认证、私有网络和关键 API 例外优先于广告拒绝。
 - 规则集随模块打包，启动时不依赖 GitHub 在线可用性。
 
 规则来源、上游修订和哈希记录在 `v6free-apk/RULES-SOURCES.md`。
+
+### 微信广告边界
+
+现有规则快照已经覆盖 `ad.weixin.qq.com`、`adsview.qq.com` 和
+`adsclick.qq.com`。1.63 另外显式拦截以下明确广告子域：
+
+- `ads.weixin.qq.com`
+- `adservice.qq.com`
+
+不会拦截 `weixin.qq.com`、`mp.weixin.qq.com`、`res.wx.qq.com`、
+`mmbiz.qpic.cn` 等正文、图片和小程序基础域名。朋友圈广告还有部分内容与正文
+接口或素材同域，DNS 层只能减少广告请求，不能保证所有广告位都消失。
 
 ## DeepSeek / Codex 例外
 

@@ -65,10 +65,10 @@ public final class MainActivity extends Activity implements View.OnClickListener
     TextView flowV4Dn;
     TextView flowV6Up;
     TextView flowV6Dn;
-    TextView rateV4Up;
-    TextView rateV4Dn;
-    TextView rateV6Up;
-    TextView rateV6Dn;
+    SpeedCellView rateV4Up;
+    SpeedCellView rateV4Dn;
+    SpeedCellView rateV6Up;
+    SpeedCellView rateV6Dn;
     Button authButton;
     TextView cfLatencyText;
     LinearLayout flowCard;
@@ -77,6 +77,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
     boolean tunnelPendingOn;
     volatile boolean cfProbeRunning;
     long lastCfProbeAt;
+    long lastCfDisplayAt;
     long cfResultHoldUntil;
     long authStatusResetAt;
 
@@ -352,7 +353,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
             row.setPadding(0, dp(5), 0, dp(2));
             table.addView(row, wrap());
             row.addView(cellLabel(labels[i]), cellLabelLp());
-            TextView spd = cellValue(Gravity.END);
+            SpeedCellView spd = new SpeedCellView(this);
             row.addView(spd, cellSpeedLp());
             TextView cum = cellValue(Gravity.END);
             cum.setTypeface(Typeface.MONOSPACE);
@@ -372,7 +373,10 @@ public final class MainActivity extends Activity implements View.OnClickListener
         cfLatencyText = cellValue(Gravity.END);
         cfLatencyText.setSingleLine(true);
         cfLatencyText.setOnClickListener(new CfLatencyClick(this));
-        cfRow.addView(cfLatencyText, new LinearLayout.LayoutParams(0, dp(26), 1f));
+        LinearLayout.LayoutParams cfTextLp =
+                new LinearLayout.LayoutParams(cellSpeedLp().width, dp(26));
+        cfRow.addView(cfLatencyText, cfTextLp);
+        cfRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         if (flowLandscape) {
             c.addView(new View(this), new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -406,7 +410,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
     }
 
     private LinearLayout.LayoutParams cellSpeedLp() {
-        return new LinearLayout.LayoutParams(dp(80), dp(26));
+        return new LinearLayout.LayoutParams(dp(88), dp(26));
     }
 
     private LinearLayout.LayoutParams cellCumLp() {
@@ -439,6 +443,41 @@ public final class MainActivity extends Activity implements View.OnClickListener
         v.setTextSize(14);
         v.setGravity(gravity);
         return v;
+    }
+
+    /** Speed number and unit are separate cells so the numeric right edge is shared. */
+    private static final class SpeedCellView extends LinearLayout {
+        private final MainActivity act;
+        private final TextView value;
+        private final TextView unit;
+
+        SpeedCellView(MainActivity act) {
+            super(act);
+            this.act = act;
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
+            value = act.cellValue(Gravity.END);
+            value.setTypeface(Typeface.MONOSPACE);
+            value.setSingleLine(true);
+            unit = act.cellValue(Gravity.END);
+            unit.setSingleLine(true);
+
+            addView(value, new LinearLayout.LayoutParams(act.dp(52), act.dp(26)));
+            addView(unit, new LinearLayout.LayoutParams(act.dp(36), act.dp(26)));
+        }
+
+        void setRate(long bps) {
+            String text = NetworkProbe.fmtSpeed(bps);
+            int split = text.indexOf(' ');
+            if (split < 0) {
+                value.setText(text);
+                unit.setText("");
+            } else {
+                value.setText(text.substring(0, split));
+                unit.setText(text.substring(split + 1));
+            }
+        }
     }
 
     @Override
@@ -692,7 +731,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
         cfProbeRunning = true;
         lastCfProbeAt = android.os.SystemClock.elapsedRealtime();
         if (cfLatencyText != null) {
-            cfLatencyText.setText("测试中...");
+            cfLatencyText.setText("CF-测试中");
         }
         probePool.execute(new ProbeTask(this));
     }
@@ -750,15 +789,24 @@ public final class MainActivity extends Activity implements View.OnClickListener
         flowV4Dn.setText(cumulative[1]);
         flowV6Up.setText(cumulative[2]);
         flowV6Dn.setText(cumulative[3]);
-        rateV4Up.setText(NetworkProbe.fmtSpeed(m.rateV4Up));
-        rateV4Dn.setText(NetworkProbe.fmtSpeed(m.rateV4Dn));
-        rateV6Up.setText(NetworkProbe.fmtSpeed(m.rateV6Up));
-        rateV6Dn.setText(NetworkProbe.fmtSpeed(m.rateV6Dn));
+        rateV4Up.setRate(m.rateV4Up);
+        rateV4Dn.setRate(m.rateV4Dn);
+        rateV6Up.setRate(m.rateV6Up);
+        rateV6Dn.setRate(m.rateV6Dn);
+        long elapsedNow = android.os.SystemClock.elapsedRealtime();
         if (!cfProbeRunning
-                && android.os.SystemClock.elapsedRealtime() >= cfResultHoldUntil
+                && elapsedNow >= cfResultHoldUntil
                 && m.moduleHealthFresh
                 && cfLatencyText != null) {
-            cfLatencyText.setText(m.healthDisplayText());
+            boolean healthAbnormal = !m.healthWarpOn || m.healthLatencyMs <= 0;
+            if (healthAbnormal
+                    || lastCfDisplayAt == 0L
+                    || elapsedNow - lastCfDisplayAt >= 30000L) {
+                cfLatencyText.setText(m.healthDisplayText());
+                if (!healthAbnormal) {
+                    lastCfDisplayAt = elapsedNow;
+                }
+            }
         }
         deviceInfo.setText("设备:" + s.hotspotClients + "台");
         lastRefresh.setText("刷新时间:" + m.lastCheck + (m.statusStale ? " 延迟" : ""));
@@ -1098,6 +1146,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
                 return;
             }
             act.cfLatencyText.setText(result.displayText());
+            act.lastCfDisplayAt = android.os.SystemClock.elapsedRealtime();
             act.cfResultHoldUntil =
                     android.os.SystemClock.elapsedRealtime() + 5000L;
         }
@@ -1161,6 +1210,14 @@ public final class MainActivity extends Activity implements View.OnClickListener
         @Override
         public void onClick(View v) {
             act.startCfProbe();
+            ModuleBridge.sendCmd(act, "refresh");
+            MonitorService service = MonitorService.instance();
+            if (service != null) {
+                service.refreshAll();
+            } else {
+                MonitorService.start(act);
+                act.handler.postDelayed(new RefreshOnce(act), 500L);
+            }
         }
     }
 

@@ -18,8 +18,8 @@ Android + Magisk 项目：把校园网流量经 WARP/MASQUE 走 IPv6 隧道，�
 - 一键开启/关闭免流，一键刷新状态。
 - 状态面板：网络、V6、热点、出口（2x2）。
 - 免流流量统计：各方向（v4/v6 上/下行）当前速度与累计。
-- 实时速率：模块每 2 秒写一次计数差值，App 每 2 秒只读本地状态，避免刷新被校园网/探测请求拖住。
-- Cloudflare 延迟：连续请求 3 次 `cdn-cgi/trace`，显示平均 HTTPS 往返、出口三字码、成功次数及是否经由 WARP；App 前台每 30 秒自动刷新，也可点击手动刷新。
+- 实时速率：模块每 2 秒写一次计数差值，App 每 2 秒只读本地状态，速度统一保留一位小数，避免刷新被校园网/探测请求拖住。
+- Cloudflare 延迟：优先显示模块健康检查的平均 HTTPS 往返和出口三字码，格式为 `HKG %4dms`，例如 `HKG  100ms`、`HKG 1000ms`；正常显示值每 30 秒更新，点击该行会同时刷新状态、速度并触发一次手动探测。
 - 校园网认证：控制区“认证”按钮打开统一风格的账号/密码弹窗；成功后加密保存最近一次凭据并在认证格显示“认证成功”，失败显示“认证失败”，状态保持 60 秒。
 - 广告过滤：随模块规则集启用，无需额外配置；校内认证和国内分流规则优先于过滤规则执行。规则来源与快照哈希见 `RULES-SOURCES.md`。
 - WARP 账号自检：App 定期检查账号有效性并刷新动态入口；模块连续恢复失败时会请求 App 重新注册。
@@ -47,8 +47,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 产物：
 
-- `dist/USTB-V6-1.61.apk` — 安装包
-- `dist/USTBV6-HotspotKeepalive-v1.61.zip` — Magisk 模块
+- `dist/USTB-V6-1.63.apk` — 安装包
+- `dist/USTBV6-HotspotKeepalive-v1.63.zip` — Magisk 模块
 
 ## 使用
 

@@ -7,19 +7,19 @@
 
 ## 当前基线
 
-- App：`USTB-V6 1.61`，`versionCode 66`
-- Magisk 模块：`USTBV6 1.61`，`versionCode 66`
+- App：`USTB-V6 1.63`，`versionCode 68`
+- Magisk 模块：`USTBV6 1.63`，`versionCode 68`
 - Android 包名：`com.ustb.v6free`
 - 模块 ID：`meizu18x_hotspot_keepalive`
 - 测试设备：MEIZU 18X，Android 13，Magisk root
-- 当前唯一正式发布目录：`outputs/USTBV6-1.61/`
+- 当前唯一正式发布目录：`outputs/USTBV6-1.63/`
 - 历史版本与哈希：`outputs/RELEASES.md`
 
 当前产物：
 
 ```text
-B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.apk
-4340EAA4C62B9691BC97053DB5901FAEA9738AC356D9544FC2ED7E094EDE1BD1  USTBV6-HotspotKeepalive-v1.61.zip
+1C55EEDC0D5EBE5077BAA08CE1961A1AB8BD35003FA6B2B1A53C627C45C2E7CE  USTB-V6-1.63.apk
+DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-HotspotKeepalive-v1.63.zip
 ```
 
 ## 目录用途
@@ -27,7 +27,7 @@ B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.a
 | 路径 | 用途 | 是否属于当前构建 |
 | --- | --- | --- |
 | `v6free-apk/` | Android App、Magisk 模块、构建脚本、内置规则 | 是 |
-| `outputs/USTBV6-1.61/` | 当前正式 APK、模块 ZIP、构建和真机验证记录 | 是 |
+| `outputs/USTBV6-1.63/` | 当前正式 APK、模块 ZIP、构建和真机验证记录 | 是 |
 | `outputs/RELEASES.md` | 历史版本变化、哈希和产物保留策略 | 否，文档 |
 | `docs/` | 按分析对象整理的系统、DNS、热点、稳定性和发布文档 | 否，文档 |
 | `work/checkpoints/` | 源码级回滚点，保留关键改动前后的稳定状态 | 否，恢复资料 |
@@ -57,7 +57,8 @@ B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.a
 - `geosite-cn` 的其他查询：Cloudflare DNS through WARP，避免内地 IPv4
   CDN 经香港出口长期超时。
 - 境外域名：Cloudflare DNS through WARP。
-- 广告规则：返回 `NXDOMAIN`，并对识别到的连接执行拒绝。
+- 广告规则：先执行 `sniff`，再用 `hijack-dns` 把 DNS 查询交给 sing-box；
+  广告域返回 `NXDOMAIN`，并对识别到的连接执行拒绝。
 
 ### 热点 IPv6
 
@@ -88,6 +89,11 @@ B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.a
   HTTPS 和 IPv6 下载结果为准。
 - 1.61 已实测：IPv6 trace 正常，10 MB IPv6 下载约 5.83 MB/s，20 次 IPv6
   ping 零丢包，平均约 5 ms。
+- 1.62 已实测：热点客户端访问广告域返回 `NXDOMAIN`，`example.com`、
+  `www.qq.com`、`api.deepseek.com` 仍可正常解析，热点 HTTPS 正常。
+- 1.63 已实测：`ads.weixin.qq.com`、`adservice.qq.com` 返回解析失败；
+  `weixin.qq.com`、`mp.weixin.qq.com` 返回 HTTP 200。CF 延迟按
+  `HKG %4dms` 显示，速度统一保留一位小数，隧道、热点和 2 秒速度统计保持正常。
 - 长时流式请求仍可能受香港出口和校园网络波动影响；出现一次超时不能直接
   判定模块失效，应结合健康状态、出口和重试结果判断。
 
@@ -104,6 +110,8 @@ B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.a
 | 1.59.2 | RA Hop Limit 修正，移除不可用的内核 NAT66，改用策略路由 |
 | 1.60 | USTB SSID 选择、广告过滤、模块升级清理、单实例检查 |
 | 1.61 | 健康恢复、启动宽限、路由指纹、热点规则修复和自动校园认证 |
+| 1.62 | 调整 DNS 规则顺序，修复热点广告域名未返回 `NXDOMAIN` |
+| 1.63 | 补充明确微信广告子域，速度小数格式、CF 对齐和 30 秒刷新 |
 
 详细哈希和产物状态见 `outputs/RELEASES.md`。
 
@@ -127,7 +135,7 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 ## 保留与清理规则
 
 - `outputs/` 只保留当前正式版本；旧版本信息先写入本文和
-  `outputs/RELEASES.md`，再删除旧 APK 和旧模块 ZIP。
+  `outputs/RELEASES.md`，再把旧 APK 和旧模块 ZIP 移出正式产物目录。
 - `work/checkpoints/` 是可回滚源码状态，不按发布版清理。
 - `work/analysis/`、`work/debug-145/` 是规则研究和故障分析依据，暂时保留。
 - 日志、抓包、临时状态和凭据不得写入长期文档，也不得提交到公开仓库。
@@ -138,7 +146,7 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 仓库发布内容只包括：
 
 - `v6free-apk/`：活动源码、资源和 Magisk 模块。
-- `outputs/USTBV6-1.61/`：当前 APK、模块和验证记录。
+- `outputs/USTBV6-1.63/`：当前 APK、模块和验证记录。
 - `docs/`：分类分析文档和索引。
 - `outputs/RELEASES.md`、`PROJECT-MATERIALS.md`、`README.md`。
 

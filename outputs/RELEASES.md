@@ -2,36 +2,33 @@
 
 更新时间：2026-09-16
 
-本文保留历史版本的关键变化和哈希。为避免重复占用空间，1.61 之前的 APK 和
+本文保留历史版本的关键变化和哈希。为避免重复占用空间，1.62 之前的 APK 和
 Magisk 模块 ZIP 已从 `outputs/` 清理，只保留源码存档、验证记录和本文中的
 版本信息。
 
 ## 当前保留版本
 
-### USTB-V6 / USTBV6 1.61
+### USTB-V6 / USTBV6 1.63
 
-- App：`USTB-V6 1.61`，`versionCode 66`
-- 模块：`USTBV6 1.61`，`versionCode 66`
-- 发布目录：`outputs/USTBV6-1.61/`
-- 状态：已安装到 MEIZU 18X，重启后真机验证通过
+- App：`USTB-V6 1.63`，`versionCode 68`
+- 模块：`USTBV6 1.63`，`versionCode 68`
+- 发布目录：`outputs/USTBV6-1.63/`
+- 状态：1.63 运行行为已在 MEIZU 18X 验证，最终产物完成构建、签名和内容校验
 
 产物：
 
 ```text
-B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.apk
-4340EAA4C62B9691BC97053DB5901FAEA9738AC356D9544FC2ED7E094EDE1BD1  USTBV6-HotspotKeepalive-v1.61.zip
+1C55EEDC0D5EBE5077BAA08CE1961A1AB8BD35003FA6B2B1A53C627C45C2E7CE  USTB-V6-1.63.apk
+DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-HotspotKeepalive-v1.63.zip
 ```
 
 主要变化：
 
-- 多 Cloudflare trace 端点健康检查。
-- 统一六次失败恢复阈值，删除热点客户端专用慢恢复路径。
-- 启动阶段增加 20 秒转发宽限。
-- 五秒网络指纹兜底，修复漏掉的 Wi-Fi、热点和路由事件。
-- 热点转发规则十秒兜底修复。
-- 清理无效 EUI-64 地址，优先使用已验证的 IPv6 上行源地址。
-- 降低策略路由清理对无关规则的影响。
-- 前台监控使用 Keystore 中保存的凭据限频自动重登校园门户。
+- 显式拦截 `ads.weixin.qq.com`、`adservice.qq.com` 等明确广告子域。
+- 保留微信正文、图片、公众号和小程序基础域名。
+- CF 延迟使用 `HKG %4dms` 格式，例如 `HKG  100ms`、`HKG 1000ms`。
+- CF 健康显示每 30 秒更新一次；速度仍按 2 秒状态链路刷新。
+- 速度统一保留一位小数，数字末位和 `/s` 的 `s` 分列对齐。
 
 ## 历史版本
 
@@ -48,7 +45,9 @@ B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.a
 | `1.59.1` | DeepSeek 过期内地 IP 重写至 CloudFront 边缘 | 修复 DeepSeek/Codex 长连接卡顿的一部分原因 |
 | `1.59.2` | RA Hop Limit 255、移除 NAT66、ULA policy route | 热点 IPv6 设计的有效修复 |
 | `1.60` | USTB SSID 选择、广告过滤、升级清理、单实例检查 | 发布候选基线 |
-| `1.61` | 健康恢复、启动宽限、路由指纹、热点修复、自动认证 | 当前正式版本 |
+| `1.61` | 健康恢复、启动宽限、路由指纹、热点修复、自动认证 | 已验证稳定基线 |
+| `1.62` | DNS `sniff` / `hijack-dns` 顺序修复 | 修复热点广告域 DNS 返回 |
+| `1.63` | 微信广告子域、速度小数格式、CF 对齐和 30 秒刷新 | 当前正式版本 |
 
 ## 已删除历史二进制
 
@@ -78,6 +77,10 @@ B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.a
 | `USTBV6-HotspotKeepalive-v1.59.zip` | 22368293 | `55B69AAF1AD569A96B130B67FAF55AF030172086919778535DC77F6546776AE0` |
 | `USTB-V6-1.60.apk` | 61913 | `0F8876621954570CE12F51A3363E8CDE6E774B6B97FB10887078C3AB4CDE9212` |
 | `USTBV6-HotspotKeepalive-v1.60.zip` | 24979405 | `62E5A013CAB1C296286E52066A3BCD3317FFD19A714229185FA425C42635F038` |
+| `USTB-V6-1.61.apk` | 61913 | `B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B` |
+| `USTBV6-HotspotKeepalive-v1.61.zip` | 24980148 | `4340EAA4C62B9691BC97053DB5901FAEA9738AC356D9544FC2ED7E094EDE1BD1` |
+| `USTB-V6-1.62.apk` | 61913 | `9767F806DE3ED043243333F72D624F7B1FD8ECC54CA88FCBF70278353DB8FE9D` |
+| `USTBV6-HotspotKeepalive-v1.62.zip` | 24980150 | `7E354F42DD51688E50076C87C780984CE770654CA7AE07587A6A565495DF19FD` |
 
 同样清理的独立历史产物：
 
@@ -94,4 +97,3 @@ B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.a
 - 历史版本：只保留版本变化、哈希和必要的源码回滚点。
 - 源码存档：继续保留在 `work/checkpoints/`，它们是回滚资料，不是发布产物。
 - 新版本发布后：先更新本文，再删除上一个版本的 APK 和模块 ZIP。
-

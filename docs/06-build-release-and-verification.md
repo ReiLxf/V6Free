@@ -31,23 +31,23 @@
 ## 产物
 
 ```text
-USTB-V6-1.61.apk
-USTBV6-HotspotKeepalive-v1.61.zip
+USTB-V6-1.63.apk
+USTBV6-HotspotKeepalive-v1.63.zip
 ```
 
 APK：
 
 - 包名：`com.ustb.v6free`
-- 版本：`1.61`
-- versionCode：`66`
+- 版本：`1.63`
+- versionCode：`68`
 - 使用 v2/v3 签名验证。
 
 模块：
 
 - 名称：`USTBV6`
 - ID：`meizu18x_hotspot_keepalive`
-- 版本：`1.61`
-- versionCode：`66`
+- 版本：`1.63`
+- versionCode：`68`
 - 包含 `module.prop`、`v6brain.sh`、`watchdog.sh`、`sing-box`、
   `hotspot_helper.jar`、五套规则和规则来源说明。
 
@@ -57,8 +57,8 @@ APK：
 ## 当前哈希
 
 ```text
-B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.apk
-4340EAA4C62B9691BC97053DB5901FAEA9738AC356D9544FC2ED7E094EDE1BD1  USTBV6-HotspotKeepalive-v1.61.zip
+1C55EEDC0D5EBE5077BAA08CE1961A1AB8BD35003FA6B2B1A53C627C45C2E7CE  USTB-V6-1.63.apk
+DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-HotspotKeepalive-v1.63.zip
 4274AC5D5A9BF40A334D320E1D535A525FAB11FC69617C062714128995E20B74  v6brain.sh
 ```
 
@@ -86,7 +86,15 @@ B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.a
 8. 观察至少 60 秒状态稳定性。
 9. 验证关闭、重开、网络切换和门户恢复。
 
-1.61 的验证样本：
+1.63 的验证样本：
+
+- APK 覆盖安装后版本为 `1.63 / versionCode 68`。
+- 运行配置包含明确的微信广告子域 `NXDOMAIN` 和连接拒绝规则。
+- `ads.weixin.qq.com`、`adservice.qq.com` 解析失败。
+- `weixin.qq.com`、`mp.weixin.qq.com` 返回 HTTPS `200`。
+- CF 延迟使用 `HKG %4dms` 格式，速度统一保留一位小数，热点和隧道状态保持正常。
+
+1.61 的历史性能样本：
 
 - 一个热点客户端。
 - 状态连续 60 秒保持健康。
@@ -102,7 +110,7 @@ B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.a
 
 仓库只保留当前正式版本：
 
-- `outputs/USTBV6-1.61/`
+- `outputs/USTBV6-1.63/`
 - 当前 APK 和模块 ZIP
 - 构建记录
 - 真机验证记录

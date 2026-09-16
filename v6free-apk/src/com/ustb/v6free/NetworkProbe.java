@@ -64,16 +64,10 @@ public final class NetworkProbe {
 
         public String displayText() {
             if (successes <= 0) {
-                return "CF 超时";
+                return "CF-超时";
             }
             String exit = colo == null || colo.isEmpty() || "-".equals(colo) ? "CF" : colo;
-            StringBuilder out = new StringBuilder(exit);
-            out.append(isWarpOn() ? " " : "直连 ");
-            out.append(averageMs).append("ms");
-            if (successes < attempts) {
-                out.append(' ').append(successes).append('/').append(attempts);
-            }
-            return out.toString();
+            return fmtLatency(isWarpOn() ? exit : "直连", averageMs);
         }
 
         public String logText() {
@@ -83,6 +77,19 @@ public final class NetworkProbe {
                     + " warp=" + warpSuccesses + "/" + successes
                     + (lastError.isEmpty() ? "" : " lastError=" + lastError);
         }
+    }
+
+    /** Latency format: HKG  100ms / HKG 1000ms, max four digits. */
+    public static String fmtLatency(String label, long latencyMs) {
+        if (latencyMs <= 0L) {
+            return "CF-超时";
+        }
+        String exit = label == null ? "" : label.trim();
+        if (exit.isEmpty() || "-".equals(exit)) {
+            exit = "CF";
+        }
+        long bounded = Math.min(latencyMs, 9999L);
+        return String.format(Locale.US, "%s %4dms", exit, bounded);
     }
 
     /** 绑定 Wi-Fi 并逐个源地址发 HTTP，避免坏前缀盖住同网卡上可用前缀。 */
@@ -772,7 +779,7 @@ public final class NetworkProbe {
 
     public static String fmtSpeed(long bps) {
         if (bps <= 0) {
-            return "0 B/s";
+            return "0.0 B/s";
         }
         double v = bps;
         String[] units = {"B/s", "KB/s", "MB/s", "GB/s"};
@@ -780,9 +787,6 @@ public final class NetworkProbe {
         while (v >= 1024 && i < units.length - 1) {
             v /= 1024;
             i++;
-        }
-        if (i == 0) {
-            return String.format(Locale.US, "%.0f %s", v, units[i]);
         }
         return String.format(Locale.US, "%.1f %s", v, units[i]);
     }

@@ -228,12 +228,12 @@ public final class StatusModel {
         String exit = healthExit == null || healthExit.isEmpty()
                 || "-".equals(healthExit) ? "CF" : healthExit;
         if (healthWarpOn && healthLatencyMs > 0) {
-            return exit + " " + healthLatencyMs + "ms";
+            return NetworkProbe.fmtLatency(exit, healthLatencyMs);
         }
         if (healthLatencyMs > 0) {
-            return "直连 " + healthLatencyMs + "ms";
+            return NetworkProbe.fmtLatency("直连", healthLatencyMs);
         }
-        return "CF 超时";
+        return "CF-超时";
     }
 
     private static void parseCampus(StatusModel m) {

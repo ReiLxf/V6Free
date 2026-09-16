@@ -386,6 +386,9 @@ public final class WarpMasque {
         // the Hong Kong WARP path. Its HTTPS resolver consistently returns a
         // reachable CloudFront edge, which is much faster and more stable.
         o.append("      {\"domain_suffix\": [\"deepseek.com\"], \"action\": \"route\", \"server\": \"cf-https\", \"timeout\": \"5s\"},\n");
+        // Keep the small, unambiguous WeChat/Tencent advertising subdomains
+        // blocked even if an upstream rule snapshot changes.
+        o.append("      {\"domain\": [\"ad.weixin.qq.com\", \"ads.weixin.qq.com\", \"adsview.qq.com\", \"adsclick.qq.com\", \"adservice.qq.com\"], \"action\": \"predefined\", \"rcode\": \"NXDOMAIN\"},\n");
         o.append("      {\"rule_set\": [\"geosite-ads\", \"adblockfilters\", \"anti-ad\"], \"action\": \"predefined\", \"rcode\": \"NXDOMAIN\"},\n");
         o.append("      {\"rule_set\": [\"geosite-cn\"], \"query_type\": [\"AAAA\"], \"action\": \"route\", \"server\": \"ali\", \"timeout\": \"3s\"},\n");
         o.append("      {\"rule_set\": [\"geosite-cn\"], \"action\": \"route\", \"server\": \"cf\", \"timeout\": \"3s\"}\n");
@@ -426,8 +429,8 @@ public final class WarpMasque {
         o.append("      {\"type\": \"local\", \"tag\": \"anti-ad\", \"format\": \"binary\", \"path\": \"/data/local/tmp/anti-ad.srs\"}\n");
         o.append("    ],\n");
         o.append("    \"rules\": [\n");
-        o.append("      {\"protocol\": \"dns\", \"action\": \"hijack-dns\"},\n");
         o.append("      {\"action\": \"sniff\"},\n");
+        o.append("      {\"protocol\": \"dns\", \"action\": \"hijack-dns\"},\n");
         // Some Android and hotspot clients keep the old mainland DeepSeek edge
         // in DNS cache; that edge is reachable directly but stalls over WARP.
         // Rewrite both the sniffed hostname and the known stale source address
@@ -435,6 +438,7 @@ public final class WarpMasque {
         o.append("      {\"protocol\": [\"tls\", \"quic\"], \"domain\": [\"api.deepseek.com\"], \"action\": \"route-options\", \"override_address\": \"3.173.21.63\"},\n");
         o.append("      {\"ip_cidr\": [\"119.188.220.215/32\"], \"port\": 443, \"action\": \"route-options\", \"override_address\": \"3.173.21.63\"},\n");
         o.append("      {\"ip_is_private\": true, \"action\": \"route\", \"outbound\": \"direct\"},\n");
+        o.append("      {\"domain\": [\"ad.weixin.qq.com\", \"ads.weixin.qq.com\", \"adsview.qq.com\", \"adsclick.qq.com\", \"adservice.qq.com\"], \"action\": \"reject\"},\n");
         o.append("      {\"rule_set\": [\"geosite-ads\", \"adblockfilters\", \"anti-ad\"], \"action\": \"reject\"},\n");
         o.append("      {\"rule_set\": [\"geoip-cn\"], \"ip_version\": 6, \"action\": \"route\", \"outbound\": \"direct\"}\n");
         o.append("    ],\n");
