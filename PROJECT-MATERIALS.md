@@ -29,6 +29,7 @@ B941E28B4598316A3805F765381EBC673FB9ED23655FEAA8C32870CE37E9B65B  USTB-V6-1.61.a
 | `v6free-apk/` | Android App、Magisk 模块、构建脚本、内置规则 | 是 |
 | `outputs/USTBV6-1.61/` | 当前正式 APK、模块 ZIP、构建和真机验证记录 | 是 |
 | `outputs/RELEASES.md` | 历史版本变化、哈希和产物保留策略 | 否，文档 |
+| `docs/` | 按分析对象整理的系统、DNS、热点、稳定性和发布文档 | 否，文档 |
 | `work/checkpoints/` | 源码级回滚点，保留关键改动前后的稳定状态 | 否，恢复资料 |
 | `work/analysis/` | sing-box 1.14.0-lx 等第三方实现分析 | 否，参考资料 |
 | `work/debug-145/` | 流量分析、sing-box 源码、配置和路由诊断材料 | 否，参考资料 |
@@ -138,6 +139,7 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 
 - `v6free-apk/`：活动源码、资源和 Magisk 模块。
 - `outputs/USTBV6-1.61/`：当前 APK、模块和验证记录。
+- `docs/`：分类分析文档和索引。
 - `outputs/RELEASES.md`、`PROJECT-MATERIALS.md`、`README.md`。
 
 以下内容属于本机环境，不进入 GitHub：
