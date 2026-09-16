@@ -1,0 +1,29 @@
+# Local Android build environment
+v6free-apk/build/
+v6free-apk/dist/
+v6free-apk/debug.keystore
+local.properties
+.gradle/
+.idea/
+*.iml
+*.idsig
+
+# Local Codex and project work environment
+work/
+AGENTS.md
+
+# Logs, temporary files and local state
+*.log
+*.tmp
+*.bak
+*.orig
+Thumbs.db
+.DS_Store
+
+# Signing keys and credentials
+*.jks
+*.keystore
+*.pem
+*.p12
+*.pfx
+*.key

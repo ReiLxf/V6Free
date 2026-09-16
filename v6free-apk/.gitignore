@@ -1,0 +1,14 @@
+# build outputs
+/build/
+/dist/
+
+# logs
+*.log
+
+# IDE / local
+.idea/
+*.iml
+local.properties
+.DS_Store
+Thumbs.db
+__pycache__/

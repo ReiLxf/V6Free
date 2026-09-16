@@ -1,0 +1,6 @@
+id=meizu18x_hotspot_keepalive
+name=USTBV6
+version=1.61
+versionCode=66
+author=Codex
+description=Keeps WiFi tethering alive, restarts USTB-V6 monitoring, and ships China IPv6 direct-route plus ad-filtering rule sets.
