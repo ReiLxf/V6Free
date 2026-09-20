@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.math.BigInteger;
+import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -11,7 +12,12 @@ import java.security.KeyPairGenerator;
 import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.ECPublicKey;
 import java.security.spec.ECGenParameterSpec;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
@@ -32,6 +38,14 @@ public final class WarpMasque {
     private static final String VERSION = "v0a2158";
     private static final String USER_AGENT = "okhttp/3.12.1";
     private static final String CF_VER = "a-7.21-0721";
+    private static final String[] CAMPUS_IP_FALLBACK_HOSTS = {
+            "byyt.ustb.edu.cn",
+            "e.ustb.edu.cn"
+    };
+    private static final String[] DEFAULT_CAMPUS_DNS_SERVERS = {
+            "202.204.52.89",
+            "202.204.52.94"
+    };
 
     /** SO_MARK used by the direct outbound so geoip/geosite traffic leaves via the
      *  physical uplink instead of looping back into warp0. */
@@ -360,32 +374,52 @@ public final class WarpMasque {
      * visible and Chinese IPv6 destinations can go direct. Other domestic queries
      * use Cloudflare DNS through WARP so IPv4-only domains resolve to CDN endpoints
      * reachable from the Hong Kong exit instead of mainland origin addresses.
-     * Known advertising and tracking domains are rejected after the critical
-     * campus and API exceptions, but before normal domestic DNS routing.
+     * Known advertising and tracking domains are rejected after the campus and
+     * user direct-domain exceptions, but before normal domestic DNS routing.
      * This keeps IPv4 traffic inside the IPv6 tunnel and avoids V4 billing.
      */
-    public static String buildConfig(Account a, String uplink) {
+    public static String buildConfig(Account a, String uplink,
+                                     DirectRulesStore.Rules directRules) {
+        return buildConfig(a, uplink, directRules, Collections.<String>emptyList());
+    }
+
+    public static String buildConfig(Account a, String uplink,
+                                     DirectRulesStore.Rules directRules,
+                                     List<String> campusDnsServers) {
         String bind = (uplink == null || uplink.trim().isEmpty()) ? "wlan0" : uplink.trim();
+        List<String> directDomains = directRules != null && directRules.enabled
+                ? directRules.domains : Collections.<String>emptyList();
+        List<String> campusDirectIps = resolveCampusDirectIps();
+        List<String> dnsServers = normalizeCampusDnsServers(campusDnsServers);
+        Collections.sort(campusDirectIps);
         StringBuilder o = new StringBuilder();
         o.append("{\n");
         o.append("  \"log\": {\"level\": \"warn\", \"timestamp\": true},\n");
         o.append("  \"dns\": {\n");
         o.append("    \"servers\": [\n");
         o.append("      {\"tag\": \"ali\", \"type\": \"udp\", \"server\": \"2400:3200::1\", \"detour\": \"direct\"},\n");
-        o.append("      {\"tag\": \"campus\", \"type\": \"udp\", \"server\": \"202.204.48.66\", \"detour\": \"direct\"},\n");
-        o.append("      {\"tag\": \"cf-https\", \"type\": \"https\", \"server\": \"1.1.1.1\", \"detour\": \"warp-masque\"},\n");
-        o.append("      {\"tag\": \"deepseek-hosts\", \"type\": \"hosts\", \"predefined\": {\"api.deepseek.com\": [\"3.173.21.63\", \"182.40.68.184\"]}},\n");
+        for (int i = 0; i < dnsServers.size(); i++) {
+            o.append("      {\"tag\": \"campus-").append(i + 1)
+                    .append("\", \"type\": \"udp\", \"server\": \"")
+                    .append(esc(dnsServers.get(i)))
+                    .append("\", \"detour\": \"direct\"},\n");
+        }
+        o.append("      {\"tag\": \"campus\", \"type\": \"group\", \"servers\": ");
+        List<String> campusDnsTags = new ArrayList<String>();
+        for (int i = 0; i < dnsServers.size(); i++) {
+            campusDnsTags.add("campus-" + (i + 1));
+        }
+        appendJsonStringArray(o, campusDnsTags);
+        o.append("},\n");
         o.append("      {\"tag\": \"cf\", \"type\": \"udp\", \"server\": \"1.1.1.1\", \"detour\": \"warp-masque\"}\n");
         o.append("    ],\n");
         o.append("    \"rules\": [\n");
         o.append("      {\"domain_suffix\": [\"ustb.edu.cn\"], \"action\": \"route\", \"server\": \"campus\", \"timeout\": \"3s\"},\n");
-        // Keep the Codex API on edges verified reachable through the Hong Kong
-        // WARP path; the ordinary resolver can return EdgeOne nodes that stall.
-        o.append("      {\"domain\": [\"api.deepseek.com\"], \"action\": \"route\", \"server\": \"deepseek-hosts\"},\n");
-        // DeepSeek's UDP resolver can return EdgeOne nodes that time out over
-        // the Hong Kong WARP path. Its HTTPS resolver consistently returns a
-        // reachable CloudFront edge, which is much faster and more stable.
-        o.append("      {\"domain_suffix\": [\"deepseek.com\"], \"action\": \"route\", \"server\": \"cf-https\", \"timeout\": \"5s\"},\n");
+        if (!directDomains.isEmpty()) {
+            o.append("      {\"domain_suffix\": ");
+            appendJsonStringArray(o, directDomains);
+            o.append(", \"action\": \"route\", \"server\": \"ali\", \"timeout\": \"3s\"},\n");
+        }
         // Keep the small, unambiguous WeChat/Tencent advertising subdomains
         // blocked even if an upstream rule snapshot changes.
         o.append("      {\"domain\": [\"ad.weixin.qq.com\", \"ads.weixin.qq.com\", \"adsview.qq.com\", \"adsclick.qq.com\", \"adservice.qq.com\"], \"action\": \"predefined\", \"rcode\": \"NXDOMAIN\"},\n");
@@ -431,22 +465,98 @@ public final class WarpMasque {
         o.append("    \"rules\": [\n");
         o.append("      {\"action\": \"sniff\"},\n");
         o.append("      {\"protocol\": \"dns\", \"action\": \"hijack-dns\"},\n");
-        // Some Android and hotspot clients keep the old mainland DeepSeek edge
-        // in DNS cache; that edge is reachable directly but stalls over WARP.
-        // Rewrite both the sniffed hostname and the known stale source address
-        // to the verified CloudFront edge before the final WARP route is chosen.
-        o.append("      {\"protocol\": [\"tls\", \"quic\"], \"domain\": [\"api.deepseek.com\"], \"action\": \"route-options\", \"override_address\": \"3.173.21.63\"},\n");
-        o.append("      {\"ip_cidr\": [\"119.188.220.215/32\"], \"port\": 443, \"action\": \"route-options\", \"override_address\": \"3.173.21.63\"},\n");
         o.append("      {\"ip_is_private\": true, \"action\": \"route\", \"outbound\": \"direct\"},\n");
+        if (!directDomains.isEmpty()) {
+            o.append("      {\"domain_suffix\": ");
+            appendJsonStringArray(o, directDomains);
+            o.append(", \"action\": \"route\", \"outbound\": \"direct\"},\n");
+        }
+        if (!campusDirectIps.isEmpty()) {
+            o.append("      {\"ip_cidr\": ");
+            appendJsonStringArray(o, campusDirectIps);
+            o.append(", \"action\": \"route\", \"outbound\": \"direct\"},\n");
+        }
         o.append("      {\"domain\": [\"ad.weixin.qq.com\", \"ads.weixin.qq.com\", \"adsview.qq.com\", \"adsclick.qq.com\", \"adservice.qq.com\"], \"action\": \"reject\"},\n");
         o.append("      {\"rule_set\": [\"geosite-ads\", \"adblockfilters\", \"anti-ad\"], \"action\": \"reject\"},\n");
         o.append("      {\"rule_set\": [\"geoip-cn\"], \"ip_version\": 6, \"action\": \"route\", \"outbound\": \"direct\"}\n");
         o.append("    ],\n");
         o.append("    \"final\": \"warp-masque\",\n");
-        o.append("    \"default_domain_resolver\": \"cf-https\"\n");
+        o.append("    \"default_domain_resolver\": \"cf\"\n");
         o.append("  }\n");
         o.append("}\n");
         return o.toString();
+    }
+
+    private static List<String> normalizeCampusDnsServers(List<String> requested) {
+        LinkedHashSet<String> ordered = new LinkedHashSet<String>();
+        if (requested != null) {
+            for (String server : requested) {
+                if (isCampusDns(server)) {
+                    ordered.add(server.trim());
+                }
+            }
+        }
+        for (String server : DEFAULT_CAMPUS_DNS_SERVERS) {
+            ordered.add(server);
+        }
+        if (requested != null) {
+            for (String server : requested) {
+                if (server != null && !server.trim().isEmpty()
+                        && !isCampusDns(server)) {
+                    ordered.add(server.trim());
+                }
+            }
+        }
+        List<String> out = new ArrayList<String>(ordered);
+        return out.size() <= 4 ? out : new ArrayList<String>(out.subList(0, 4));
+    }
+
+    private static boolean isCampusDns(String server) {
+        return server != null && server.trim().startsWith("202.204.");
+    }
+
+    private static List<String> resolveCampusDirectIps() {
+        LinkedHashSet<String> out = new LinkedHashSet<String>();
+        for (String host : CAMPUS_IP_FALLBACK_HOSTS) {
+            try {
+                InetAddress[] addresses = InetAddress.getAllByName(host);
+                for (InetAddress address : addresses) {
+                    if (address == null || address.isAnyLocalAddress()
+                            || address.isLoopbackAddress()
+                            || address.isLinkLocalAddress()
+                            || address.isMulticastAddress()) {
+                        continue;
+                    }
+                    byte[] raw = address.getAddress();
+                    if (raw.length == 4) {
+                        out.add(String.format(Locale.US, "%d.%d.%d.%d/32",
+                                raw[0] & 0xff, raw[1] & 0xff,
+                                raw[2] & 0xff, raw[3] & 0xff));
+                    } else if (raw.length == 16) {
+                        String ipv6 = address.getHostAddress();
+                        int scope = ipv6.indexOf('%');
+                        if (scope >= 0) {
+                            ipv6 = ipv6.substring(0, scope);
+                        }
+                        out.add(ipv6 + "/128");
+                    }
+                }
+            } catch (Throwable t) {
+                AppLog.w("campus direct-IP fallback resolution failed: " + host);
+            }
+        }
+        return new ArrayList<String>(out);
+    }
+
+    private static void appendJsonStringArray(StringBuilder out, List<String> values) {
+        out.append('[');
+        for (int i = 0; i < values.size(); i++) {
+            if (i > 0) {
+                out.append(',');
+            }
+            out.append('"').append(esc(values.get(i))).append('"');
+        }
+        out.append(']');
     }
 
     // ── helpers ───────────────────────────────────────────────────────────

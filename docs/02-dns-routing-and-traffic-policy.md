@@ -10,28 +10,27 @@
 
 ## DNS 服务器角色
 
-当前配置包含四类解析路径：
+当前配置包含三类解析路径：
 
 | 角色 | 用途 |
 | --- | --- |
 | 校园 DNS | 解析 `ustb.edu.cn` 和校内资源 |
-| 阿里 IPv6 DNS | 解析 `geosite-cn` 的 AAAA，保留国内 IPv6 直连 |
-| WARP HTTPS DNS | 解析 DeepSeek 和一般境外域名，获得香港出口可达的 CDN |
-| WARP UDP DNS | 解析国内非 AAAA 查询和默认境外查询 |
+| 阿里 IPv6 DNS | 解析用户直连域名和 `geosite-cn` 的 AAAA，保留国内 IPv6 直连 |
+| WARP DNS | 解析国内非 AAAA 查询、一般境外域名和默认查询 |
 
-另有一组本地 hosts 规则，只用于固定 DeepSeek API 的已知可达边缘。
+用户直连域名由公开 JSON 管理。默认包含 `ustb.edu.cn` 和 `deepseek.com`；
+匹配域名只保存主机名，不使用固定 IP 或本地 hosts。
 
 ## DNS 规则优先级
 
 从高到低：
 
 1. `ustb.edu.cn`：校园 DNS。
-2. `api.deepseek.com`：本地固定 hosts。
-3. `deepseek.com` 其他域名：WARP HTTPS DNS。
-4. 广告和追踪规则：返回 `NXDOMAIN`。
-5. `geosite-cn` 的 AAAA：阿里 IPv6 DNS。
-6. 其他 `geosite-cn` 查询：WARP DNS。
-7. 默认：WARP DNS。
+2. 用户直连域名：阿里 IPv6 DNS。
+3. 广告和追踪规则：返回 `NXDOMAIN`。
+4. `geosite-cn` 的 AAAA：阿里 IPv6 DNS。
+5. 其他 `geosite-cn` 查询：WARP DNS。
+6. 默认：WARP DNS。
 
 解析策略为 `prefer_ipv6`。这只表示解析器优先选择 IPv6，不表示所有域名都有
 AAAA，也不表示所有 IPv6 地址都可直连。
@@ -41,14 +40,17 @@ AAAA，也不表示所有 IPv6 地址都可直连。
 连接阶段的规则顺序：
 
 1. DNS 流量劫持到 sing-box。
-2. 对 TLS/QUIC 域名和已知过期 DeepSeek 地址做 `override_address`。
-3. 私有地址直连。
+2. 私有地址直连。
+3. 用户直连域名走 `direct`，绕过 WARP 和模块免流统计。
 4. 广告域名拒绝。
 5. 匹配 `geoip-cn` 且目的地址为 IPv6 时直连。
 6. 其他流量走 `warp-masque`。
 
 私有地址直连用于校园和热点本地通信。国内 IPv4 不直连，原因是直接向校园
 IPv4 发送会改变免流边界。
+
+“直连”是用户显式配置的例外：DNS 和连接都不进入 WARP。当前实现不再为
+DeepSeek 固定 IP、`cf-https` 或 `override_address` 维护特殊规则。
 
 ## 国内域名为何不能全部走阿里 DNS
 
@@ -84,7 +86,7 @@ IPv4 发送会改变免流边界。
   否则查询会绕过 sing-box DNS 规则直接送往上游。
 - DNS 命中后返回 `NXDOMAIN`。
 - 已识别的连接在分流前拒绝。
-- 校园认证、私有网络和关键 API 例外优先于广告拒绝。
+- 校园认证、私有网络和用户直连域名优先于广告拒绝。
 - 规则集随模块打包，启动时不依赖 GitHub 在线可用性。
 
 规则来源、上游修订和哈希记录在 `v6free-apk/RULES-SOURCES.md`。
@@ -101,28 +103,22 @@ IPv4 发送会改变免流边界。
 `mmbiz.qpic.cn` 等正文、图片和小程序基础域名。朋友圈广告还有部分内容与正文
 接口或素材同域，DNS 层只能减少广告请求，不能保证所有广告位都消失。
 
-## DeepSeek / Codex 例外
+## 用户直连域名
 
-问题原因不是简单的“DNS 失败”，而是解析结果和香港出口路径不匹配：
+公开配置文件：
 
-- 部分客户端缓存了旧的内地边缘 IP。
-- 该地址真实存在，但经香港 WARP 访问容易卡住。
-- 普通 UDP 解析可能返回经香港路径不稳定的 EdgeOne 节点。
+```text
+Download/USTBV6/direct-rules.json
+```
 
-处理方式：
+规则只接受完整域名，不接受 IP、端口、路径或通配符。`enabled=false` 时整组
+直连规则停用。App 保存后必须点击“立即刷新”，模块才会按新配置重启数据面。
 
-- `api.deepseek.com` 使用本地验证过的边缘集合。
-- 其他 `deepseek.com` 域名使用 WARP HTTPS DNS。
-- 对已嗅探到的 API 域名和已知旧地址执行连接层地址重写。
+设计原因：
 
-验证结果：
-
-- 24/24 次真实请求完成 TLS/HTTP 传输并返回 HTTP 401；401 表示身份未带或已
-  失效，不代表传输失败。
-- TLS 阶段约 0.12 至 0.19 秒，总请求约 0.32 至 0.44 秒。
-
-这类例外不应扩展成任意网站固定 IP 名单。固定 IP 会失效，规则应优先使用
-域名、规则集和可验证的动态路径。
+- 固定 IP 会失效，域名规则更稳定。
+- 某些服务的备用路径需要绕过免流，用户可以在不重新打包的情况下处理。
+- 直连流量可能产生校园 IPv4 计费，因此默认列表只保留明确需要的域名。
 
 ## 直连与隧道矩阵
 
@@ -134,7 +130,7 @@ IPv4 发送会改变免流边界。
 | 境外域名 | WARP DNS | WARP | 保持控制面和数据面在 IPv6 隧道 |
 | 广告域名 | NXDOMAIN | 拒绝 | 阻断广告和追踪 |
 | 私有地址 | 不适用 | 直连 | 校园和热点本地通信 |
-| DeepSeek API | 固定可达边缘 | WARP | 规避过期边缘和错误 CDN |
+| 用户直连域名 | 阿里 IPv6 DNS | direct | 用户显式绕过免流，便于处理互通问题 |
 
 ## 诊断要点
 

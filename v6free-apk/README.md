@@ -15,7 +15,10 @@ Android + Magisk 项目：把校园网流量经 WARP/MASQUE 走 IPv6 隧道，�
 
 ## 功能
 
-- 一键开启/关闭免流，一键刷新状态。
+- 动态“重启免流/关闭免流”按钮；全部正常时显示关闭，异常时显示重启。
+- “直连URL”按钮：添加、查看和删除不走 WARP 的域名。
+- 公开直连配置：`Download/USTBV6/direct-rules.json`；说明见同目录
+  `README.md`。
 - 状态面板：网络、V6、热点、出口（2x2）。
 - 免流流量统计：各方向（v4/v6 上/下行）当前速度与累计。
 - 实时速率：模块每 2 秒写一次计数差值，App 每 2 秒只读本地状态，速度统一保留一位小数，避免刷新被校园网/探测请求拖住。
@@ -47,14 +50,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 产物：
 
-- `dist/USTB-V6-1.63.apk` — 安装包
-- `dist/USTBV6-HotspotKeepalive-v1.63.zip` — Magisk 模块
+- `dist/USTB-V6-1.68.apk` — 安装包
+- `dist/USTBV6-HotspotKeepalive-v1.68.zip` — Magisk 模块
 
 ## 使用
 
 1. 手机已 root（Magisk）。
 2. 安装 APK，在 Magisk 中刷入模块 zip 并重启。
-3. 打开 App，连上校园网 WiFi，点“一键开启”。
+3. 打开 App，连上校园网 WiFi，点“重启免流”。
 4. 状态面板显示有效的 Cloudflare 出口三字码即免流生效，可开热点分享。
+5. 需要让某个域名绕过免流时，点“直连URL”编辑配置，再点“立即刷新”。
 
 > 说明：WARP 账号在首次运行时会尝试自动注册；`masque_account.json` 保存本地账号。免流是否生效取决于校园网的 IPv6 与计费策略。

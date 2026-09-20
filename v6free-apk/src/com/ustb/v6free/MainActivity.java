@@ -31,8 +31,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
 
     private static final int ID_REFRESH = 1001;
     private static final int ID_AUTH = 1002;
-    private static final int ID_TUNNEL_TOGGLE = 1004;
-    private static final int ID_ONETAP = 1005;
+    private static final int ID_DIRECT_RULES = 1004;
+    private static final int ID_FREEFLOW = 1005;
     private static final int ID_NOTIFICATION_PERMISSION = 2001;
     private static final long AUTH_RESULT_HOLD_MS = 60000L;
     private static final int AUTH_DIALOG_INSET_DP = 12;
@@ -60,7 +60,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
     TextView deviceInfo;
     TextView lastBootTime;
     TextView bootTime;
-    TextView tunnelToggle;
+    Button freeflowButton;
+    Button directRulesButton;
     TextView flowV4Up;
     TextView flowV4Dn;
     TextView flowV6Up;
@@ -73,8 +74,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
     TextView cfLatencyText;
     LinearLayout flowCard;
     LinearLayout bootCard;
-    long tunnelPendingUntil;
-    boolean tunnelPendingOn;
+    long freeflowPendingUntil;
+    boolean freeflowPendingClose;
     volatile boolean cfProbeRunning;
     long lastCfProbeAt;
     long lastCfDisplayAt;
@@ -299,11 +300,11 @@ public final class MainActivity extends Activity implements View.OnClickListener
         row1.setOrientation(LinearLayout.HORIZONTAL);
         row1.setPadding(0, dp(4), 0, 0);
         rows.addView(row1, wrap());
-        Button b1 = makeButton("一键开启", 0xFF16A34A, ID_ONETAP);
+        freeflowButton = makeButton("重启免流", 0xFFD97706, ID_FREEFLOW);
         Button b2 = makeButton("立即刷新", 0xFF475569, ID_REFRESH);
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, dp(49), 1f);
         p1.rightMargin = dp(5);
-        row1.addView(b1, p1);
+        row1.addView(freeflowButton, p1);
         row1.addView(b2, new LinearLayout.LayoutParams(0, dp(49), 1f));
 
         LinearLayout row2 = new LinearLayout(this);
@@ -311,11 +312,12 @@ public final class MainActivity extends Activity implements View.OnClickListener
         row2.setPadding(0, dp(4), 0, 0);
         rows.addView(row2, wrap());
         authButton = makeButton("认证", 0xFF2563EB, ID_AUTH);
-        tunnelToggle = makeToggle(ID_TUNNEL_TOGGLE);
+        directRulesButton = makeButton("直连URL", 0xFF0F766E, ID_DIRECT_RULES);
         LinearLayout.LayoutParams p3 = new LinearLayout.LayoutParams(0, dp(49), 1f);
         p3.rightMargin = dp(5);
         row2.addView(authButton, p3);
-        row2.addView(tunnelToggle, new LinearLayout.LayoutParams(0, dp(49), 1f));
+        row2.addView(directRulesButton,
+                new LinearLayout.LayoutParams(0, dp(49), 1f));
     }
 
     private void makeFlowCard(LinearLayout parent) {
@@ -484,7 +486,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
     public void onClick(View v) {
         switch (v.getId()) {
             case ID_REFRESH:
-                ModuleBridge.sendCmd(this, "refresh");
+                configPool.execute(new ApplyRulesTask(this, ApplyRulesTask.REFRESH));
                 MonitorService s = MonitorService.instance();
                 if (s != null) {
                     s.refreshAll();
@@ -496,35 +498,45 @@ public final class MainActivity extends Activity implements View.OnClickListener
             case ID_AUTH:
                 showCampusAuthDialog();
                 break;
-            case ID_ONETAP:
-                AppLog.i("one-tap");
-                ensureConfigThenCmd("one_tap", true);
-                handler.postDelayed(new RefreshOnce(this), 1500L);
+            case ID_FREEFLOW:
+                handleFreeflowButton();
                 break;
-            case ID_TUNNEL_TOGGLE:
-                StatusModel m = StatusModel.capture(this);
-                if (!m.statusReadOk) {
-                    m = UiState.last;
-                }
-                boolean on = m != null && m.moduleOnline && m.net.tunnelIfUp;
-                boolean wantOn = !on;
-                tunnelPendingOn = wantOn;
-                tunnelPendingUntil = android.os.SystemClock.elapsedRealtime() + 20000L;
-                tunnelToggle.setText(wantOn ? "● 隧道  启动中" : "● 隧道  关闭中");
-                tunnelToggle.setEnabled(false);
-                AppLog.i("tunnel toggle -> " + (wantOn ? "on" : "off"));
-                if (!wantOn) {
-                    ModuleBridge.sendCmd(this, "stop");
-                } else {
-                    ensureConfigThenCmd("start", true);
-                }
-                handler.postDelayed(new RefreshOnce(this), 500L);
-                handler.postDelayed(new RefreshOnce(this), 1500L);
-                handler.postDelayed(new RefreshOnce(this), 3000L);
+            case ID_DIRECT_RULES:
+                DirectRulesDialog.show(this, null);
                 break;
             default:
                 break;
         }
+    }
+
+    private void handleFreeflowButton() {
+        StatusModel m = UiState.last;
+        boolean healthy = m != null && m.moduleOnline
+                && m.net.tunnelIfUp && m.freeflowOn;
+        freeflowPendingClose = healthy;
+        freeflowPendingUntil = android.os.SystemClock.elapsedRealtime()
+                + (healthy ? 15000L : 75000L);
+        freeflowButton.setEnabled(false);
+        freeflowButton.setText(healthy ? "关闭中..." : "重启中...");
+        setBadgeColor(freeflowButton, 0xFF475569);
+        if (healthy || cfLatencyText != null) {
+            cfResultHoldUntil = 0L;
+            lastCfDisplayAt = 0L;
+            if (cfLatencyText != null) {
+                cfLatencyText.setText("---");
+            }
+        }
+
+        if (healthy) {
+            AppLog.i("freeflow action -> stop");
+            configPool.execute(new ApplyRulesTask(this, ApplyRulesTask.STOP));
+        } else {
+            AppLog.i("freeflow action -> restart");
+            configPool.execute(new ApplyRulesTask(this, ApplyRulesTask.RESTART));
+        }
+        handler.postDelayed(new RefreshOnce(this), 500L);
+        handler.postDelayed(new RefreshOnce(this), 1500L);
+        handler.postDelayed(new RefreshOnce(this), 3000L);
     }
 
     private void showCampusAuthDialog() {
@@ -728,6 +740,14 @@ public final class MainActivity extends Activity implements View.OnClickListener
         if (cfProbeRunning) {
             return;
         }
+        if (!cfProbeAllowed()) {
+            cfResultHoldUntil = 0L;
+            lastCfDisplayAt = 0L;
+            if (cfLatencyText != null) {
+                cfLatencyText.setText("---");
+            }
+            return;
+        }
         cfProbeRunning = true;
         lastCfProbeAt = android.os.SystemClock.elapsedRealtime();
         if (cfLatencyText != null) {
@@ -736,13 +756,18 @@ public final class MainActivity extends Activity implements View.OnClickListener
         probePool.execute(new ProbeTask(this));
     }
 
+    private boolean cfProbeAllowed() {
+        StatusModel m = UiState.last;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (freeflowPendingUntil > now) {
+            return false;
+        }
+        return m != null && m.moduleOnline && m.net.tunnelIfUp && m.freeflowOn;
+    }
+
     /** 确保 WARP 账号存在并生成 sing-box 配置写到共享目录（模块据此启动）。 */
     private void ensureConfigOnFirst(final boolean registerIfMissing) {
         configPool.execute(new EnsureConfig(this, registerIfMissing, null, false));
-    }
-
-    private void ensureConfigThenCmd(final String command, final boolean registerIfMissing) {
-        configPool.execute(new EnsureConfig(this, registerIfMissing, command, false));
     }
 
     void render(StatusModel m) {
@@ -757,15 +782,23 @@ public final class MainActivity extends Activity implements View.OnClickListener
         boolean netOk = m.moduleOnline && !wifiUnauth
                 && ("WIFI".equals(s.activeNet) || ipv4Valid);
         boolean v6Ok = m.moduleOnline && ipv6Valid && m.v6InternetOk();
+        long elapsedNow = android.os.SystemClock.elapsedRealtime();
+        boolean restartPending = freeflowPendingUntil > elapsedNow
+                && !freeflowPendingClose;
+        boolean cfAvailable = m.moduleOnline && s.tunnelIfUp && m.freeflowOn
+                && !restartPending;
         setBadgeColor(badgeNet, wifiUnauth ? 0xFFF59E0B
                 : (netOk ? 0xFF16A34A : 0xFF475569));
-        setBadgeColor(badgeV6, v6Ok ? 0xFF16A34A
-                : (m.moduleOnline && ipv6Valid ? 0xFFB45309 : 0xFF475569));
+        setBadgeColor(badgeV6, restartPending ? 0xFFB45309
+                : (v6Ok ? 0xFF16A34A
+                : (m.moduleOnline && ipv6Valid ? 0xFFB45309 : 0xFF475569)));
         setBadgeColor(badgeHotspot, m.moduleOnline && s.hotspotUp ? 0xFF16A34A : 0xFF475569);
         setBadgeColor(badgeFree, m.moduleOnline && m.freeflowOn ? 0xFF16A34A : 0xFF475569);
         badgeNet.setText(wifiUnauth ? "网络未认证" : "网络");
         if (!m.moduleOnline) {
             badgeV6.setText("V6");
+        } else if (restartPending) {
+            badgeV6.setText("V6 重启中");
         } else if (!ipv6Valid) {
             badgeV6.setText("V6 无");
         } else if (!s.hasIpv6Route) {
@@ -793,8 +826,13 @@ public final class MainActivity extends Activity implements View.OnClickListener
         rateV4Dn.setRate(m.rateV4Dn);
         rateV6Up.setRate(m.rateV6Up);
         rateV6Dn.setRate(m.rateV6Dn);
-        long elapsedNow = android.os.SystemClock.elapsedRealtime();
-        if (!cfProbeRunning
+        if (!cfAvailable) {
+            cfResultHoldUntil = 0L;
+            lastCfDisplayAt = 0L;
+            if (cfLatencyText != null) {
+                cfLatencyText.setText("---");
+            }
+        } else if (!cfProbeRunning
                 && elapsedNow >= cfResultHoldUntil
                 && m.moduleHealthFresh
                 && cfLatencyText != null) {
@@ -814,22 +852,26 @@ public final class MainActivity extends Activity implements View.OnClickListener
                 System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()));
         bootTime.setText(formatUptime(android.os.SystemClock.elapsedRealtime()));
 
-        boolean tunnel = m.moduleOnline && s.tunnelIfUp;
+        boolean freeflow = m.moduleOnline && s.tunnelIfUp && m.freeflowOn;
         long now = android.os.SystemClock.elapsedRealtime();
-        boolean pending = tunnelPendingUntil > 0L && now < tunnelPendingUntil;
-        if (pending && tunnel == tunnelPendingOn) {
-            tunnelPendingUntil = 0L;
+        boolean pending = freeflowPendingUntil > 0L && now < freeflowPendingUntil;
+        boolean actionFinished = pending
+                && (freeflowPendingClose ? !freeflow : freeflow);
+        if (actionFinished) {
+            freeflowPendingUntil = 0L;
             pending = false;
         }
         if (pending) {
-            tunnelToggle.setText(tunnelPendingOn ? "● 隧道  启动中" : "● 隧道  关闭中");
-            tunnelToggle.setEnabled(false);
-            setBadgeColor(tunnelToggle, 0xFF475569);
+            freeflowButton.setText(
+                    freeflowPendingClose ? "关闭中..." : "重启中...");
+            freeflowButton.setEnabled(false);
+            setBadgeColor(freeflowButton, 0xFF475569);
         } else {
-            tunnelPendingUntil = 0L;
-            tunnelToggle.setEnabled(true);
-            tunnelToggle.setText(tunnel ? "● 隧道  开" : "● 隧道  关");
-            setBadgeColor(tunnelToggle, tunnel ? 0xFF16A34A : 0xFF475569);
+            freeflowPendingUntil = 0L;
+            freeflowButton.setEnabled(true);
+            freeflowButton.setText(freeflow ? "关闭免流" : "重启免流");
+            setBadgeColor(freeflowButton,
+                    freeflow ? 0xFF16A34A : 0xFFD97706);
         }
     }
 
@@ -953,24 +995,6 @@ public final class MainActivity extends Activity implements View.OnClickListener
         return b;
     }
 
-    private TextView makeToggle(int id) {
-        TextView v = new TextView(this);
-        v.setId(id);
-        v.setText("● 隧道  关");
-        v.setTextColor(Color.WHITE);
-        v.setTextSize(17);
-        v.setTypeface(Typeface.DEFAULT_BOLD);
-        v.setGravity(Gravity.CENTER);
-        v.setSingleLine(true);
-        v.setPadding(dp(8), 0, dp(8), 0);
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(0xFF475569);
-        g.setCornerRadius(dp(6));
-        v.setBackground(g);
-        v.setOnClickListener(this);
-        return v;
-    }
-
     private LinearLayout.LayoutParams wrap() {
         return new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -998,7 +1022,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
                 act.refreshAuthButtonTimer();
             }
             long now = android.os.SystemClock.elapsedRealtime();
-            if ((m == null || !m.moduleHealthFresh)
+            if (m != null && m.moduleOnline && m.net.tunnelIfUp && m.freeflowOn
+                    && !m.moduleHealthFresh
                     && !act.cfProbeRunning
                     && now >= act.cfResultHoldUntil
                     && (act.lastCfProbeAt == 0L
@@ -1118,6 +1143,62 @@ public final class MainActivity extends Activity implements View.OnClickListener
         }
     }
 
+    private static final class ApplyRulesTask implements Runnable {
+        static final int REFRESH = 0;
+        static final int RESTART = 1;
+        static final int STOP = 2;
+
+        private final MainActivity act;
+        private final int action;
+
+        ApplyRulesTask(MainActivity act, int action) {
+            this.act = act;
+            this.action = action;
+        }
+
+        @Override
+        public void run() {
+            final Context ctx = act.getApplicationContext();
+            if (action == STOP) {
+                ModuleBridge.sendCmd(ctx, "stop");
+                return;
+            }
+            final DirectRulesStore.ReloadResult reload =
+                    DirectRulesStore.reloadPublicAndPersist(ctx);
+            act.handler.post(new RulesToastTask(act, reload));
+            if (action == RESTART) {
+                AccountConfigManager.ensure(ctx, true, "restart", false);
+            } else {
+                ModuleBridge.sendCmd(ctx, "refresh");
+                AccountConfigManager.ensure(ctx, true, null, false);
+            }
+        }
+    }
+
+    private static final class RulesToastTask implements Runnable {
+        private final MainActivity act;
+        private final DirectRulesStore.ReloadResult reload;
+
+        RulesToastTask(MainActivity act, DirectRulesStore.ReloadResult reload) {
+            this.act = act;
+            this.reload = reload;
+        }
+
+        @Override
+        public void run() {
+            if (act.isFinishing() || act.isDestroyed()) {
+                return;
+            }
+            if (!reload.valid) {
+                android.widget.Toast.makeText(act, reload.message,
+                        android.widget.Toast.LENGTH_LONG).show();
+            } else if (reload.changed) {
+                android.widget.Toast.makeText(act, reload.message,
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
     private static final class ProbeTask implements Runnable {
         private final MainActivity act;
         ProbeTask(MainActivity act) {
@@ -1143,6 +1224,12 @@ public final class MainActivity extends Activity implements View.OnClickListener
         public void run() {
             act.cfProbeRunning = false;
             if (act.isFinishing() || act.isDestroyed() || act.cfLatencyText == null) {
+                return;
+            }
+            if (!act.cfProbeAllowed()) {
+                act.cfResultHoldUntil = 0L;
+                act.lastCfDisplayAt = 0L;
+                act.cfLatencyText.setText("---");
                 return;
             }
             act.cfLatencyText.setText(result.displayText());
@@ -1408,6 +1495,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
         }
         @Override
         public void run() {
+            DirectRulesStore.ensurePublicFiles(ctx);
             AccountConfigManager.ensure(ctx, registerIfMissing, command, forceValidate);
         }
     }

@@ -35,6 +35,6 @@ depend on GitHub availability. Update this file whenever a snapshot changes.
 
 - DNS requests matching any bundled rule set return `NXDOMAIN`.
 - Connections whose sniffed domain matches a bundled rule set are rejected.
-- Campus authentication, private networks and the DeepSeek exception run before
+- Campus authentication, private networks and user direct-domain rules run before
   the connection-rejection rule; advertising domains are rejected before the
   ordinary domestic direct-route decision.

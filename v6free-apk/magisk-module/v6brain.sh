@@ -60,6 +60,7 @@ HOTSPOT_IPV6_PREFIX="fd42:7666:18a0::/64"
 HOTSPOT_IPV6_ADDR="fd42:7666:18a0::1"
 RA_DAEMON_PID="$STATE/hotspot_ra.pid"
 RA_DAEMON_PREFIX="$STATE/hotspot_ra.prefix"
+WATCHDOG_RESTART_FILE="$STATE/watchdog.restart"
 
 # Event-driven loop: expensive snapshots run on changes, with low-frequency
 # fallback checks in case a vendor netlink event is missed.
@@ -74,6 +75,8 @@ FORWARD_INTERVAL=10
 ROUTE_FP_INTERVAL=5
 COUNTER_INTERVAL=60
 EVENT_COALESCE_SECONDS=10
+HOTSPOT_RECHECK_INTERVAL_SECONDS=1
+HOTSPOT_RECHECK_WINDOW_SECONDS=8
 HEALTH_GRACE_SECONDS=20
 DETAIL_AT=0
 IPV6_AT=0
@@ -90,6 +93,8 @@ HSIF_CACHE="wlan1"
 HS_NET_CACHE=""
 NET_EVENT_AT=0
 HOTSPOT_EVENT_AT=0
+HS_RECHECK_AT=0
+HS_RECHECK_UNTIL=0
 TUNNEL_EVENT_AT=0
 CONFIG_EVENT_AT=0
 HEALTH_EVENT_AT=0
@@ -105,6 +110,8 @@ HEALTH_VERIFIED=0
 HEALTH_GRACE_UNTIL=0
 FAILCLOSED_ACTIVE=0
 CLEANUP_DONE=0
+NORMAL_CLEAN_DONE=0
+STRICT_HEALTH_GATE=0
 NEXT_RECOVER_AT=0
 RECOVERY_VERIFY_AT=0
 START_FAILS=0
@@ -257,12 +264,23 @@ stop_event_listeners() {
     pid=$(cat "$f" 2>/dev/null)
     case "$pid" in
       ''|*[!0-9]*) ;;
-      *) kill "$pid" 2>/dev/null || true ;;
+      *) terminate_process_tree "$pid" ;;
+    esac
+  done
+  for pid in $(pgrep -f "$MODDIR/bin/event_notify.sh" 2>/dev/null); do
+    [ "$pid" = "$$" ] || terminate_process_tree "$pid"
+  done
+  sleep 0.5
+  for f in "$EVENT_NET_PID" "$EVENT_IP6_PID" "$EVENT_RA_PID" "$EVENT_FS_PID"; do
+    pid=$(cat "$f" 2>/dev/null)
+    case "$pid" in
+      ''|*[!0-9]*) ;;
+      *) kill -0 "$pid" 2>/dev/null && force_process_tree "$pid" ;;
     esac
     rm -f "$f" 2>/dev/null
   done
   for pid in $(pgrep -f "$MODDIR/bin/event_notify.sh" 2>/dev/null); do
-    [ "$pid" = "$$" ] || kill "$pid" 2>/dev/null || true
+    [ "$pid" = "$$" ] || force_process_tree "$pid"
   done
 }
 
@@ -433,6 +451,11 @@ network_route_fingerprint() {
   printf '%s|%s|%s|%s|%s|%s\n' \
     "${SSID_CACHE:-unknown}" "${addr4:-}" "${addr6:-}" \
     "${HS_CACHE:-down}:${HSDEV:-wlan1}" "${cv4:-}" "${cv6:-}"
+}
+
+sync_route_fingerprint() {
+  network_route_fingerprint > "$ROUTE_FP_FILE" 2>/dev/null || true
+  ROUTE_FP_AT=$(date +%s)
 }
 
 select_ipv6_state_paths() {
@@ -855,11 +878,11 @@ ensure_forward_rules() {
   fi
 }
 
-# 以系统 tethering 状态为准，避免接口 operstate 还显示 up、热点实际已掉的误判。
-refresh_detail() {
-  local ts iface td tw addr uplink_key old_uplink_key hs_net old_ssid
-  old_ssid=$SSID_CACHE
-  td=$(/system/bin/timeout 5 dumpsys tethering 2>/dev/null)
+# 轻量查询系统 tethering，确保写 status.json 前不会先发布旧热点状态。
+refresh_hotspot_state() {
+  local td ts iface
+  td=${1:-}
+  [ -n "$td" ] || td=$(/system/bin/timeout 2 dumpsys tethering 2>/dev/null)
   ts=$(printf '%s\n' "$td" | grep -E '(wlan[0-9]+|ap[0-9]+|ap_br_(wlan|softap)[0-9]+) - TetheredState' | head -1)
   if [ -n "$ts" ]; then
     iface=$(echo "$ts" | awk '{print $1}')
@@ -873,6 +896,14 @@ refresh_detail() {
       HS_CACHE=down; HSIF_CACHE=wlan1
     fi
   fi
+}
+
+# 以系统 tethering 状态为准，避免接口 operstate 还显示 up、热点实际已掉的误判。
+refresh_detail() {
+  local td tw addr uplink_key old_uplink_key hs_net old_ssid
+  old_ssid=$SSID_CACHE
+  td=$(/system/bin/timeout 5 dumpsys tethering 2>/dev/null)
+  refresh_hotspot_state "$td"
   tw=$(/system/bin/timeout 5 dumpsys wifi 2>/dev/null |
     grep -m2 -E 'mWifiInfo SSID|getConnectedClientList\(\)\.size\(\):')
   SSID_CACHE=$(printf '%s\n' "$tw" | grep -m1 'mWifiInfo SSID' |
@@ -1330,6 +1361,9 @@ tun_teardown() {
 }
 
 start_and_setup() {
+  # Address changes made here are included in the fingerprint written by
+  # tun_setup(), so the main loop does not rebuild the tunnel immediately.
+  ensure_ipv6
   start_tunnel || return 1
   if ! tun_setup; then
     loge "tun setup failed, rolling back"
@@ -1401,15 +1435,17 @@ tun_setup() {
   ip -6 rule add pref 135 from all iif $HSDEV lookup $UP 2>/dev/null || true
   ip rule add pref 200 from all lookup $TABLE 2>/dev/null || true
   ip -6 rule add pref 200 from all lookup $TABLE 2>/dev/null || true
-  HEALTH_GRACE_UNTIL=$(( $(date +%s) + HEALTH_GRACE_SECONDS ))
-  network_route_fingerprint > "$ROUTE_FP_FILE" 2>/dev/null || true
+  if [ "$STRICT_HEALTH_GATE" = "1" ]; then
+    HEALTH_GRACE_UNTIL=0
+  else
+    HEALTH_GRACE_UNTIL=$(( $(date +%s) + HEALTH_GRACE_SECONDS ))
+  fi
+  sync_route_fingerprint
   log "tun routes installed"
 }
 
 stop_tunnel() {
-  tun_teardown
-  log "tunnel stopped"
-  rm -f "$FLOWBASE" "$TUNSTART_TS"
+  enter_normal_v4
 }
 
 terminate_process_tree() {
@@ -1420,6 +1456,16 @@ terminate_process_tree() {
     terminate_process_tree "$child"
   done
   kill -TERM "$pid" 2>/dev/null || true
+}
+
+force_process_tree() {
+  local pid=$1 child
+  [ -n "$pid" ] || return 0
+  [ "$pid" != "$$" ] || return 0
+  for child in $(pgrep -P "$pid" 2>/dev/null); do
+    force_process_tree "$child"
+  done
+  kill -9 "$pid" 2>/dev/null || true
 }
 
 stop_pid_file() {
@@ -1453,6 +1499,20 @@ stop_watchdog_processes() {
   done
 }
 
+watchdog_restart_owns_this_brain() {
+  local watchdog_pid watchdog_cmd
+  watchdog_pid=$(cat "$WATCHDOG_RESTART_FILE" 2>/dev/null)
+  case "$watchdog_pid" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  kill -0 "$watchdog_pid" 2>/dev/null || return 1
+  watchdog_cmd=$(tr '\0' ' ' < "/proc/$watchdog_pid/cmdline" 2>/dev/null)
+  case "$watchdog_cmd" in
+    *"$MODDIR/watchdog.sh"*) return 0 ;;
+  esac
+  return 1
+}
+
 stop_other_brain_processes() {
   local p cmd
   for p in $(pgrep -f "$MODDIR/v6brain.sh" 2>/dev/null); do
@@ -1484,29 +1544,52 @@ remove_all_managed_ipv6() {
   done
 }
 
+cleanup_freeflow_runtime() {
+  HEALTH_VERIFIED=0
+  HEALTH_GRACE_UNTIL=0
+  STRICT_HEALTH_GATE=0
+  TUN_CACHE=off
+  FF_CACHE=off
+  RECOVERY_VERIFY_AT=0
+  NEXT_RECOVER_AT=0
+  echo off > "$STATE/ff" 2>/dev/null
+  stop_tunnel_proc
+  invalidate_health_cache
+  stop_pid_file "$IPV6_UPLINK_PID_FILE"
+  clean_worker_lock "$IPV6_UPLINK_LOCK"
+  stop_ipv6_scanners
+  stop_hotspot_ra
+  clean_routes
+  remove_hotspot_forward_rules
+  clear_fail_closed
+  remove_all_managed_ipv6
+  rm -f "$FLOWBASE" "$TUNSTART_TS" "$ROUTE_FP_FILE" \
+    "$HEALTH_PID_FILE" "$HEALTH_OWNER_FILE" "$IPV6_UPLINK_PID_FILE" 2>/dev/null
+  rmdir "$HEALTH_LOCK" "$IPV6_UPLINK_LOCK" 2>/dev/null || true
+}
+
+enter_normal_v4() {
+  echo 0 > "$ENABLED" 2>/dev/null
+  cleanup_freeflow_runtime
+  NORMAL_CLEAN_DONE=1
+  log "normal V4 mode active; tunnel and freeflow rules removed"
+}
+
 cleanup_runtime() {
   if [ "$CLEANUP_DONE" = "1" ]; then
     return 0
   fi
   CLEANUP_DONE=1
-  stop_watchdog_processes
+  if watchdog_restart_owns_this_brain; then
+    logw "preserving watchdog during controlled brain restart"
+    cleanup_freeflow_runtime
+    NORMAL_CLEAN_DONE=0
+  else
+    stop_watchdog_processes
+    enter_normal_v4
+  fi
   stop_other_brain_processes
-  echo 0 > "$ENABLED" 2>/dev/null
-  HEALTH_VERIFIED=0
-  HEALTH_GRACE_UNTIL=0
-  TUN_CACHE=off
-  FF_CACHE=off
-  invalidate_health_cache
-  stop_pid_file "$IPV6_UPLINK_PID_FILE"
-  clean_worker_lock "$IPV6_UPLINK_LOCK"
-  stop_ipv6_scanners
   stop_event_listeners
-  stop_hotspot_ra
-  stop_tunnel_proc
-  clean_routes
-  remove_hotspot_forward_rules
-  clear_fail_closed
-  remove_all_managed_ipv6
   rm -f "$PIDFILE" "$RA_DAEMON_PID" "$RA_DAEMON_PREFIX" \
     "$RA_DAEMON_PREFIX.tmp" "$STATE/hotspot_ra.prefix.tmp" \
     "$HEALTH_PID_FILE" "$HEALTH_OWNER_FILE" "$IPV6_UPLINK_PID_FILE" \
@@ -1678,6 +1761,7 @@ consume_health_result() {
     fi
     HEALTH_VERIFIED=1
     HEALTH_GRACE_UNTIL=0
+    STRICT_HEALTH_GATE=0
     FF_CACHE=on
     echo on > "$STATE/ff"
     FORWARD_AT=0
@@ -1820,6 +1904,7 @@ maybe_recover_tunnel() {
       NEXT_START_AT=0
       reset_onset
       refresh_detail
+      sync_route_fingerprint
       start_health_worker
       log "freeflow recovery ok"
     else
@@ -1863,6 +1948,7 @@ process_ctl() {
       echo 1 > "$ENABLED"
       invalidate_health_cache
       if start_and_setup && reset_onset && refresh_detail; then
+        sync_route_fingerprint
         rm -f "$ACCOUNT_REFRESH_REQ"
         start_health_worker
         log "ctl start ok"
@@ -1878,13 +1964,15 @@ process_ctl() {
       # Publish the requested state before route/firewall cleanup so the UI
       # unlocks on the first tap instead of waiting for the next full loop.
       collect_status
-      stop_tunnel
+      enter_normal_v4
+      collect_status
       log "ctl stop"
       ;;
     one_tap)
       echo 1 > "$ENABLED"
       invalidate_health_cache
       if start_and_setup && reset_onset && refresh_detail; then
+        sync_route_fingerprint
         HEALTH_VERIFIED=0
         FF_CACHE=off
         echo off > "$STATE/ff"
@@ -1904,9 +1992,11 @@ process_ctl() {
       ;;
     restart)
       echo 1 > "$ENABLED"
-      invalidate_health_cache
-      tun_teardown
+      cleanup_freeflow_runtime
+      STRICT_HEALTH_GATE=1
+      apply_fail_closed
       if start_and_setup && reset_onset && refresh_detail; then
+        sync_route_fingerprint
         rm -f "$ACCOUNT_REFRESH_REQ"
         start_health_worker
         log "ctl restart"
@@ -1971,8 +2061,19 @@ while :; do
   claim_event config && E_CFG=1
   claim_event health && E_HEALTH=1
   now=$(date +%s)
+  DESIRED=$(cat "$ENABLED" 2>/dev/null || echo 1)
+  if [ "$DESIRED" = "0" ] && [ "$NORMAL_CLEAN_DONE" != "1" ]; then
+    enter_normal_v4
+    DESIRED=0
+  elif [ "$DESIRED" != "0" ]; then
+    NORMAL_CLEAN_DONE=0
+  fi
   # Vendor netlink streams can repeat the same change many times per second.
   # Debounce each event class independently so one transition stays one scan.
+  if [ "$E_HS" = "1" ]; then
+    HS_RECHECK_AT=$now
+    HS_RECHECK_UNTIL=$((now + HOTSPOT_RECHECK_WINDOW_SECONDS))
+  fi
   if [ "$E_NET" = "1" ] && [ $((now - NET_EVENT_AT)) -lt "$EVENT_COALESCE_SECONDS" ]; then E_NET=0; fi
   if [ "$E_HS" = "1" ] && [ $((now - HOTSPOT_EVENT_AT)) -lt "$EVENT_COALESCE_SECONDS" ]; then E_HS=0; fi
   if [ "$E_TUN" = "1" ] && [ $((now - TUNNEL_EVENT_AT)) -lt "$EVENT_COALESCE_SECONDS" ]; then E_TUN=0; fi
@@ -1993,11 +2094,29 @@ while :; do
     TUNLOG_CAP_AT=$(( now + 300 ))
   fi
 
+  HS_STATUS_POLL=0
+  if [ "$E_HS" = "1" ] ||
+     { [ "$HS_RECHECK_UNTIL" -gt 0 ] && [ "$now" -ge "$HS_RECHECK_AT" ]; }; then
+    old_hs_quick="$HS_CACHE|$HSIF_CACHE"
+    refresh_hotspot_state
+    HS_STATUS_POLL=1
+    if [ "$HS_CACHE|$HSIF_CACHE" != "$old_hs_quick" ]; then
+      HS_CHANGED=1
+      HS_RECHECK_AT=0
+      HS_RECHECK_UNTIL=0
+    elif [ "$now" -ge "$HS_RECHECK_UNTIL" ]; then
+      HS_RECHECK_AT=0
+      HS_RECHECK_UNTIL=0
+    else
+      HS_RECHECK_AT=$((now + HOTSPOT_RECHECK_INTERVAL_SECONDS))
+    fi
+  fi
+
   # Publish the lightweight status first. Expensive repairs below may wait on
   # system locks, but they must not delay the 2-second UI snapshot.
   if [ "$E_NET" = "1" ] || [ "$E_IP6" = "1" ] || [ "$E_TUN" = "1" ] ||
      [ "$E_HS" = "1" ] || [ "$E_CFG" = "1" ] || [ "$E_HEALTH" = "1" ] ||
-     [ $((now - STATUS_AT)) -ge 2 ]; then
+     [ "$HS_STATUS_POLL" = "1" ] || [ $((now - STATUS_AT)) -ge 2 ]; then
     collect_status
     STATUS_AT=$now
   fi
@@ -2021,20 +2140,25 @@ while :; do
     COUNTER_AT=$now
   fi
 
-  if [ "$E_NET" = "1" ] || [ "$E_IP6" = "1" ] ||
-     [ $((now - IPV6_AT)) -ge "$IPV6_INTERVAL" ]; then
-    ensure_ipv6
-    IPV6_AT=$now
+  if [ "$DESIRED" != "0" ]; then
+    if [ "$E_NET" = "1" ] || [ "$E_IP6" = "1" ] ||
+       [ $((now - IPV6_AT)) -ge "$IPV6_INTERVAL" ]; then
+      ensure_ipv6
+      IPV6_AT=$now
+    fi
   fi
 
-  if [ "$HS_CHANGED" = "1" ] || [ "$E_TUN" = "1" ] || [ "$E_HEALTH" = "1" ] ||
-     [ $((now - FORWARD_AT)) -ge "$FORWARD_INTERVAL" ]; then
-    ensure_forward_rules
-    FORWARD_AT=$now
+  if [ "$DESIRED" != "0" ]; then
+    if [ "$HS_CHANGED" = "1" ] || [ "$E_TUN" = "1" ] || [ "$E_HEALTH" = "1" ] ||
+       [ $((now - FORWARD_AT)) -ge "$FORWARD_INTERVAL" ]; then
+      ensure_forward_rules
+      FORWARD_AT=$now
+    fi
+  elif [ "$FAILCLOSED_ACTIVE" = "1" ]; then
+    clear_fail_closed
   fi
 
   # 若有配置且没在跑，自动拉起（守护 + 开机自启）
-  DESIRED=$(cat "$ENABLED" 2>/dev/null || echo 1)
   if [ -f "$CONFIG" ] && [ "$DESIRED" != "0" ] && ! tunnel_ready; then
     now=$(date +%s)
     if [ "$now" -ge "$NEXT_START_AT" ]; then
@@ -2052,6 +2176,7 @@ while :; do
           START_FAILS=0
           NEXT_START_AT=0
           reset_onset && refresh_detail
+          sync_route_fingerprint
           start_health_worker
         else
           START_FAILS=$((START_FAILS + 1))
@@ -2071,7 +2196,7 @@ while :; do
   fi
 
   # A config rewrite means the MASQUE endpoint or route rules changed.
-  if [ "$E_CFG" = "1" ]; then
+  if [ "$E_CFG" = "1" ] && [ "$DESIRED" != "0" ]; then
     CURCFG=$(config_hash 2>/dev/null)
     OLDCFG=$(cat "$CONFIG_HASH_FILE" 2>/dev/null)
     if [ -n "$CURCFG" ] && [ "$CURCFG" != "$OLDCFG" ]; then
@@ -2091,11 +2216,12 @@ while :; do
     if [ -n "$CURFP" ] && [ "$CURFP" != "$OLDFP" ]; then
       REBUILD=1
     fi
-    if tunnel_ready && [ "$REBUILD" -eq 1 ]; then
+    if [ "$DESIRED" != "0" ] && tunnel_ready && [ "$REBUILD" -eq 1 ]; then
       logw "network route fingerprint changed, rebuilding routes"
       tun_teardown
       invalidate_health_cache
       if start_and_setup && reset_onset && refresh_detail; then
+        sync_route_fingerprint
         start_health_worker
       fi
     fi
@@ -2103,7 +2229,6 @@ while :; do
     ROUTE_FP_AT=$now
   fi
 
-  DESIRED=$(cat "$ENABLED" 2>/dev/null || echo 1)
   if [ "$DESIRED" != "0" ] && forward_policy_allowed; then
     start_hotspot
   fi

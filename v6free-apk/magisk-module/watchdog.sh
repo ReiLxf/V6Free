@@ -10,12 +10,13 @@ WATCH_LOCK="$STATE/watchdog.lock"
 BRAIN_LOCK="$STATE/brain.lock"
 WATCH_PID="$WATCH_LOCK/pid"
 WATCH_LOG="$MODDIR/log/watchdog.log"
+RESTART_MARKER="$STATE/watchdog.restart"
 
 CHECK_INTERVAL=10
 # The main loop performs a few synchronous Android system queries. A
 # 30-second cutoff caused healthy but slow loops to be restarted repeatedly.
-# The tunnel is detached from the brain process tree, so this restart only
-# refreshes the controller while preserving sing-box.
+# The restart briefly tears down the old controller runtime; the replacement
+# brain restores the persisted enabled state and reconnects the tunnel.
 STALE_SECONDS=90
 START_GRACE_SECONDS=60
 RESTART_COOLDOWN_SECONDS=30
@@ -32,7 +33,7 @@ if ! mkdir "$WATCH_LOCK" 2>/dev/null; then
   mkdir "$WATCH_LOCK" 2>/dev/null || exit 0
 fi
 echo $$ > "$WATCH_PID" 2>/dev/null
-trap 'rm -f "$WATCH_PID" 2>/dev/null; rmdir "$WATCH_LOCK" 2>/dev/null' 0 1 2 15
+trap 'rm -f "$WATCH_PID" "$RESTART_MARKER" 2>/dev/null; rmdir "$WATCH_LOCK" 2>/dev/null' 0 1 2 15
 
 logw() {
   echo "$(date +%s)|W|$*" >> "$WATCH_LOG"
@@ -56,6 +57,7 @@ brain_pid() {
 start_brain() {
   rm -rf "$BRAIN_LOCK" 2>/dev/null
   local p cmd
+  echo $$ > "$RESTART_MARKER" 2>/dev/null
   for p in $(pgrep -f "$MODDIR/v6brain.sh" 2>/dev/null); do
     [ "$p" = "$$" ] && continue
     case "$p" in
@@ -69,26 +71,44 @@ start_brain() {
         ;;
     esac
   done
+  rm -f "$RESTART_MARKER" 2>/dev/null
   sh "$MODDIR/v6brain.sh" >/dev/null 2>&1 &
 }
 
-kill_tree() {
-  local pid child
-  pid=$1
+force_process_tree() {
+  local pid=$1 child
   [ -n "$pid" ] || return 0
+  [ "$pid" != "$$" ] || return 0
   for child in $(pgrep -P "$pid" 2>/dev/null); do
-    kill_tree "$child"
+    force_process_tree "$child"
   done
   kill -9 "$pid" 2>/dev/null || true
+}
+
+kill_tree() {
+  local pid=$1 i
+  [ -n "$pid" ] || return 0
+  [ "$pid" != "$$" ] || return 0
+  kill -TERM "$pid" 2>/dev/null || true
+  i=0
+  while [ "$i" -lt 30 ] && kill -0 "$pid" 2>/dev/null; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    force_process_tree "$pid"
+  fi
 }
 
 restart_brain() {
   local pid
   pid=$(brain_pid 2>/dev/null)
   if [ -n "$pid" ]; then
-    # Kill descendants first, then the brain. Do not kill by process group:
-    # the watchdog shares the service shell's group and must survive.
+    # Let the brain run its cleanup trap without allowing that trap to kill
+    # the watchdog that owns this restart.
+    echo $$ > "$RESTART_MARKER" 2>/dev/null
     kill_tree "$pid"
+    rm -f "$RESTART_MARKER" 2>/dev/null
   fi
   rm -rf "$BRAIN_LOCK" 2>/dev/null
   sleep 1

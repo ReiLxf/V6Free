@@ -31,23 +31,23 @@
 ## 产物
 
 ```text
-USTB-V6-1.63.apk
-USTBV6-HotspotKeepalive-v1.63.zip
+USTB-V6-1.68.apk
+USTBV6-HotspotKeepalive-v1.68.zip
 ```
 
 APK：
 
 - 包名：`com.ustb.v6free`
-- 版本：`1.63`
-- versionCode：`68`
+- 版本：`1.68`
+- versionCode：`73`
 - 使用 v2/v3 签名验证。
 
 模块：
 
 - 名称：`USTBV6`
 - ID：`meizu18x_hotspot_keepalive`
-- 版本：`1.63`
-- versionCode：`68`
+- 版本：`1.68`
+- versionCode：`73`
 - 包含 `module.prop`、`v6brain.sh`、`watchdog.sh`、`sing-box`、
   `hotspot_helper.jar`、五套规则和规则来源说明。
 
@@ -57,9 +57,9 @@ APK：
 ## 当前哈希
 
 ```text
-1C55EEDC0D5EBE5077BAA08CE1961A1AB8BD35003FA6B2B1A53C627C45C2E7CE  USTB-V6-1.63.apk
-DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-HotspotKeepalive-v1.63.zip
-4274AC5D5A9BF40A334D320E1D535A525FAB11FC69617C062714128995E20B74  v6brain.sh
+28736DA546B03F26A859260AD5521D4875684B53DA88A7C563D3D5DC086A59EE  USTB-V6-1.68.apk
+AB2DE1CAF8D92616CDB6EC42661CB96F06C33046B4460D1C129689064C48EA3B  USTBV6-HotspotKeepalive-v1.68.zip
+6B388F52F3EB58E9B3EB2A187CD7B3079766E2220662FF56E264CD04A5DD71F4  v6brain.sh
 ```
 
 ## 静态验证
@@ -72,7 +72,7 @@ DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-Hotspot
 4. ZIP 必需文件清单核对。
 5. 源码、打包 ZIP 内脚本和设备安装脚本哈希核对。
 6. 敏感信息扫描。
-7. Git 状态检查，确认未提交日志、账号、密钥和构建缓存。
+7. 文件清单检查，确认发布目录没有日志、账号、密钥和构建缓存。
 
 ## 真机验证
 
@@ -86,13 +86,35 @@ DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-Hotspot
 8. 观察至少 60 秒状态稳定性。
 9. 验证关闭、重开、网络切换和门户恢复。
 
-1.63 的验证样本：
+1.68 的真机验证样本：
+
+- 使用 Android SDK 34 和 JDK 21 完成 Java、DEX、资源、签名和 Magisk ZIP 构建。
+- APK 为 `com.ustb.v6free`、`1.68 / versionCode 73`；模块同为 `1.68 / 73`。
+- APK 覆盖安装并冷启动成功，立即刷新、关闭/重启免流和直连规则保存通过。
+- 受控 watchdog 重启期间，watchdog 保持存活，旧 brain 和监听器退出，只启动
+  一个替代 brain，并恢复持久化隧道状态。
+- 设备安装的 `v6brain.sh`、`watchdog.sh` 和 `event_notify.sh` 哈希与源码一致。
+- logcat 未发现 App crash 或 ANR。
+
+1.66 的静态验证样本：
+
+- 从当前 Wi-Fi 自动读取 DNS，优先使用 `202.204.*` 校园解析器。
+- 保留 `202.204.52.89`、`202.204.52.94` 回退，移除不可达的
+  `202.204.48.66`。
+- sing-box DNS group 语法通过内置二进制校验。
+
+1.64 的静态验证样本：
+
+- APK 为 `com.ustb.v6free`、`1.64 / versionCode 69`，应用名称为 `USTB-V6`。
+- 直连域名由公开 JSON 管理，默认包含 `ustb.edu.cn` 和 `deepseek.com`。
+- 运行配置不再包含 `cf-https`、`deepseek-hosts`、固定 DeepSeek IP 或
+  `override_address`。
+
+1.63 的历史验证样本：
 
 - APK 覆盖安装后版本为 `1.63 / versionCode 68`。
-- 运行配置包含明确的微信广告子域 `NXDOMAIN` 和连接拒绝规则。
-- `ads.weixin.qq.com`、`adservice.qq.com` 解析失败。
-- `weixin.qq.com`、`mp.weixin.qq.com` 返回 HTTPS `200`。
-- CF 延迟使用 `HKG %4dms` 格式，速度统一保留一位小数，热点和隧道状态保持正常。
+- 微信广告子域返回解析失败，微信正文域名仍返回 HTTPS `200`。
+- CF 延迟按 `HKG %4dms` 显示，速度和热点状态保持正常。
 
 1.61 的历史性能样本：
 
@@ -108,12 +130,12 @@ DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-Hotspot
 
 ## 发布目录
 
-仓库只保留当前正式版本：
+当前正式发布目录指向：
 
-- `outputs/USTBV6-1.63/`
+- `outputs/USTBV6-1.68/`
 - 当前 APK 和模块 ZIP
 - 构建记录
-- 真机验证记录
+- 构建记录和真机验证记录
 - `outputs/RELEASES.md`
 
 历史版本只保留：

@@ -1,25 +1,25 @@
 # V6Free 项目资料总览
 
-更新时间：2026-09-16
+更新时间：2026-09-20
 
 本文是项目资料的长期索引。它只记录可复用的工程结论、目录用途、当前版本和
 清理规则，不记录账号、密码、令牌、密钥或完整代理配置。
 
 ## 当前基线
 
-- App：`USTB-V6 1.63`，`versionCode 68`
-- Magisk 模块：`USTBV6 1.63`，`versionCode 68`
+- App：`USTB-V6 1.68`，`versionCode 73`
+- Magisk 模块：`USTBV6 1.68`，`versionCode 73`
 - Android 包名：`com.ustb.v6free`
 - 模块 ID：`meizu18x_hotspot_keepalive`
 - 测试设备：MEIZU 18X，Android 13，Magisk root
-- 当前唯一正式发布目录：`outputs/USTBV6-1.63/`
+- 当前正式发布目录：`outputs/USTBV6-1.68/`
 - 历史版本与哈希：`outputs/RELEASES.md`
 
 当前产物：
 
 ```text
-1C55EEDC0D5EBE5077BAA08CE1961A1AB8BD35003FA6B2B1A53C627C45C2E7CE  USTB-V6-1.63.apk
-DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-HotspotKeepalive-v1.63.zip
+28736DA546B03F26A859260AD5521D4875684B53DA88A7C563D3D5DC086A59EE  USTB-V6-1.68.apk
+AB2DE1CAF8D92616CDB6EC42661CB96F06C33046B4460D1C129689064C48EA3B  USTBV6-HotspotKeepalive-v1.68.zip
 ```
 
 ## 目录用途
@@ -27,7 +27,7 @@ DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-Hotspot
 | 路径 | 用途 | 是否属于当前构建 |
 | --- | --- | --- |
 | `v6free-apk/` | Android App、Magisk 模块、构建脚本、内置规则 | 是 |
-| `outputs/USTBV6-1.63/` | 当前正式 APK、模块 ZIP、构建和真机验证记录 | 是 |
+| `outputs/USTBV6-1.68/` | 当前正式 APK、模块 ZIP、构建和真机验证记录 | 是 |
 | `outputs/RELEASES.md` | 历史版本变化、哈希和产物保留策略 | 否，文档 |
 | `docs/` | 按分析对象整理的系统、DNS、热点、稳定性和发布文档 | 否，文档 |
 | `work/checkpoints/` | 源码级回滚点，保留关键改动前后的稳定状态 | 否，恢复资料 |
@@ -53,6 +53,8 @@ DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-Hotspot
 ### DNS 分流
 
 - `ustb.edu.cn`：校园 DNS，保持校内资源可解析。
+- 用户直连域名：默认 `ustb.edu.cn`、`deepseek.com`，由公开 JSON 配置。
+  匹配域名的 DNS 使用直连解析，连接直接走物理上行，不进入 WARP。
 - `geosite-cn` 的 AAAA：阿里 IPv6 DNS，优先保留国内 IPv6 直连。
 - `geosite-cn` 的其他查询：Cloudflare DNS through WARP，避免内地 IPv4
   CDN 经香港出口长期超时。
@@ -75,7 +77,8 @@ DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-Hotspot
 - 健康检查使用多个 Cloudflare trace 端点。
 - 热点、隧道和路由使用事件驱动加定时指纹兜底，避免漏掉网络切换事件。
 - 校园门户会话失效时，App 使用加密保存的凭据限频自动重登。
-- 广告过滤、校园认证、国内分流和 DeepSeek 例外有明确优先级。
+- 广告过滤、校园认证、用户直连和国内分流有明确优先级；不再维护固定
+  DeepSeek IP 例外。
 
 ## 已确认事实和常见误判
 
@@ -94,6 +97,10 @@ DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-Hotspot
 - 1.63 已实测：`ads.weixin.qq.com`、`adservice.qq.com` 返回解析失败；
   `weixin.qq.com`、`mp.weixin.qq.com` 返回 HTTP 200。CF 延迟按
   `HKG %4dms` 显示，速度统一保留一位小数，隧道、热点和 2 秒速度统计保持正常。
+- 1.66 完成校园 DNS 自动发现和解析器失败切换；1.68 完成持久化、UI I/O、
+  账号锁、事件监听清理和 watchdog 受控重启修复。
+- 1.68 已在 MEIZU 18X 覆盖安装并冷启动，立即刷新、关闭/重启免流、直连规则
+  保存和 watchdog 恢复均通过；未发现 App crash 或 ANR。
 - 长时流式请求仍可能受香港出口和校园网络波动影响；出现一次超时不能直接
   判定模块失效，应结合健康状态、出口和重试结果判断。
 
@@ -112,6 +119,10 @@ DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-Hotspot
 | 1.61 | 健康恢复、启动宽限、路由指纹、热点规则修复和自动校园认证 |
 | 1.62 | 调整 DNS 规则顺序，修复热点广告域名未返回 `NXDOMAIN` |
 | 1.63 | 补充明确微信广告子域，速度小数格式、CF 对齐和 30 秒刷新 |
+| 1.64 | 动态重启/关闭免流、公开直连 URL 配置、删除 DeepSeek 固定 IP 特例 |
+| 1.65 | CF 刷新、重启过渡状态、重复重建和校园站直连回退修复 |
+| 1.66 | 从当前 Wi-Fi 自动发现校园 DNS，并增加解析器失败切换 |
+| 1.68 | 直连规则持久化、UI I/O、账号锁、事件监听清理和 watchdog 受控重启修复 |
 
 详细哈希和产物状态见 `outputs/RELEASES.md`。
 
@@ -146,7 +157,7 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 仓库发布内容只包括：
 
 - `v6free-apk/`：活动源码、资源和 Magisk 模块。
-- `outputs/USTBV6-1.63/`：当前 APK、模块和验证记录。
+- `outputs/USTBV6-1.68/`：当前 APK、模块和验证记录。
 - `docs/`：分类分析文档和索引。
 - `outputs/RELEASES.md`、`PROJECT-MATERIALS.md`、`README.md`。
 

@@ -1,13 +1,13 @@
 # USTB-V6 分析文档索引
 
 本目录按“分析对象”拆分 USTB-V6 的工程资料。内容来自当前源码、关键检查点、
-DNS 分路实验、历史版本差异、1.63 构建记录和真机验证结论，不包含账号、密码、
+DNS 分路实验、历史版本差异、1.68 构建记录和真机验证结论，不包含账号、密码、
 令牌、密钥、完整代理配置、设备日志或临时抓包。
 
 ## 当前基线
 
-- App：`USTB-V6 1.63`，`versionCode 68`
-- Magisk 模块：`USTBV6 1.63`，`versionCode 68`
+- App：`USTB-V6 1.68`，`versionCode 73`
+- Magisk 模块：`USTBV6 1.68`，`versionCode 73`
 - Android 包名：`com.ustb.v6free`
 - Magisk 模块 ID：`meizu18x_hotspot_keepalive`
 - 测试设备：MEIZU 18X，Android 13，Magisk root
@@ -15,9 +15,9 @@ DNS 分路实验、历史版本差异、1.63 构建记录和真机验证结论�
 当前产物：
 
 ```text
-1C55EEDC0D5EBE5077BAA08CE1961A1AB8BD35003FA6B2B1A53C627C45C2E7CE  USTB-V6-1.63.apk
-DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-HotspotKeepalive-v1.63.zip
-4274AC5D5A9BF40A334D320E1D535A525FAB11FC69617C062714128995E20B74  v6brain.sh
+28736DA546B03F26A859260AD5521D4875684B53DA88A7C563D3D5DC086A59EE  USTB-V6-1.68.apk
+AB2DE1CAF8D92616CDB6EC42661CB96F06C33046B4460D1C129689064C48EA3B  USTBV6-HotspotKeepalive-v1.68.zip
+6B388F52F3EB58E9B3EB2A187CD7B3079766E2220662FF56E264CD04A5DD71F4  v6brain.sh
 ```
 
 ## 文档地图
@@ -25,12 +25,12 @@ DDD47771600B921B3DA647201F315633D38638004AB9E3201E60E24F8E190B1B  USTBV6-Hotspot
 | 文档 | 分析对象 | 主要内容 |
 | --- | --- | --- |
 | [01-system-architecture.md](01-system-architecture.md) | 系统架构 | App、Magisk 模块、数据面、启动顺序、进程职责和不可破坏的约束 |
-| [02-dns-routing-and-traffic-policy.md](02-dns-routing-and-traffic-policy.md) | DNS 与分流 | 校园 DNS、国内 IPv6 直连、WARP 回退、广告过滤和 DeepSeek 例外 |
+| [02-dns-routing-and-traffic-policy.md](02-dns-routing-and-traffic-policy.md) | DNS 与分流 | 校园 DNS、用户直连域名、国内 IPv6 直连、WARP 回退和广告过滤 |
 | [03-hotspot-ipv6-and-tethering.md](03-hotspot-ipv6-and-tethering.md) | 热点与 IPv6 | ULA、RA、策略路由、转发、Android tethering 限制和历史方案取舍 |
 | [04-stability-recovery-and-failure-modes.md](04-stability-recovery-and-failure-modes.md) | 稳定性 | 定时器、事件驱动、健康检查、恢复阈值、进程单实例和已消除的断流原因 |
 | [05-app-ui-auth-and-status.md](05-app-ui-auth-and-status.md) | App 功能 | 状态模型、门户认证、流量统计、2 秒速率更新、UI 状态和自动重登 |
 | [06-build-release-and-verification.md](06-build-release-and-verification.md) | 构建发布 | 工具链、构建内容、签名、哈希、真机检查、发布边界和清理规则 |
-| [07-version-history-and-research-conclusions.md](07-version-history-and-research-conclusions.md) | 版本与研究 | 1.16 至 1.63 的演进、历史故障、网络研究和已确认结论 |
+| [07-version-history-and-research-conclusions.md](07-version-history-and-research-conclusions.md) | 版本与研究 | 1.16 至 1.68 的演进、历史故障、网络研究和已确认结论 |
 
 ## 全局设计摘要
 
